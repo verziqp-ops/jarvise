@@ -42,6 +42,12 @@ public record VoiceProfile {
     public int Speaker { get; set; } = 0;
 }
 public record Settings {
+    public string Microphone {get;set;} = "";
+    public string Headphones {get;set;} = "";
+    public bool LargerUkrainianSpeech {get;set;} = false;
+    public bool ReviewVoice {get;set;} = true;
+    public string SpeechRegion {get;set;} = "";
+
     public string ModelDirectory {get;set;} = "";
     public string Language { get; set; } = "uk";
     public string SpeechLanguage { get; set; } = "uk";

@@ -75,3 +75,22 @@ Normal Jarvis.exe startup still keeps small settings and WebView cache in %LOCAL
 Cloud mode avoids the local language-model download but needs a compatible provider API key and quota. ChatGPT Plus is separate from provider API billing. Without another drive, available cloud access or enough free disk space, a local model cannot be installed.
 
 Existing 2.1.1 users can download the much smaller Jarvis-2.1.1-to-2.1.2-update.zip, exit Jarvis in the tray, and extract all patch contents into the existing app folder, replacing the matching files. The patch is not a standalone app: it reuses the existing .NET/native runtime files. A full self-contained ZIP is also provided.
+
+## Audio and updates in 2.1.3
+
+Voice & style has microphone and playback selectors, a device refresh button,
+and speech review. With review on, recognized text is editable before sending.
+The optional larger Ukrainian Vosk model uses the selected model drive.
+
+Azure Neural is an optional speech engine. It sends reply text to Azure Speech
+when enabled and needs an Azure Speech key and resource region. The key is kept
+separately using Windows DPAPI. Stock voice names are displayed in the app.
+The reference buttons open the GQ Jarvis interview, AIHASTO's MiSide trailer,
+VOICEVOX's Japanese samples and the Azure Voice Gallery.
+
+To upgrade from 2.1.2, exit from the tray and extract the small patch over that
+installation once. From 2.1.3 onward, Settings → Updates → Check → Install and
+restart downloads and verifies the package, stages it in the app folder, and
+relaunches Jarvis after replacing the app files. Keep the app on a writable
+drive with space for the ZIP and staged files. Models and user data stay in
+their configured directories. Failed replacements trigger file rollback.

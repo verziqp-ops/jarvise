@@ -28,7 +28,26 @@ public sealed class Shell : Window {
         Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15,17,25));Content=Browser;
         if(!mini)WindowStartupLocation=WindowStartupLocation.CenterScreen;
         SourceInitialized+=(_,_)=>Native.Round(this);
+        if(mini&&!avatar){
+            SizeChanged+=(_,_)=>ClipPanel();
+            DpiChanged+=(_,_)=>Dispatcher.BeginInvoke(new Action(ClipPanel));
+            Loaded+=(_,_)=>ClipPanel();
+        }
         Closing+=(_,e)=>{if(!controller.Quitting){e.Cancel=true;Hide();}};
+    }
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    static extern IntPtr CreateRoundRectRgn(int left,int top,int right,int bottom,int width,int height);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    static extern bool DeleteObject(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern int SetWindowRgn(IntPtr window,IntPtr region,bool redraw);
+    void ClipPanel(){
+        var handle=new WindowInteropHelper(this).Handle;
+        if(handle==IntPtr.Zero||ActualWidth<1||ActualHeight<1)return;
+        var dpi=System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        var region=CreateRoundRectRgn(0,0,(int)Math.Ceiling(ActualWidth*dpi.DpiScaleX),
+            (int)Math.Ceiling(ActualHeight*dpi.DpiScaleY),(int)Math.Round(32*dpi.DpiScaleX),(int)Math.Round(32*dpi.DpiScaleY));
+        if(region!=IntPtr.Zero&&SetWindowRgn(handle,region,true)==0)DeleteObject(region);
     }
     public async Task Initialize(CoreWebView2Environment environment){
         await Browser.EnsureCoreWebView2Async(environment);

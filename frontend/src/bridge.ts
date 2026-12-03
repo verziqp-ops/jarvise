@@ -2,7 +2,7 @@ import {defaults,type State} from './types';
 type Webview={postMessage:(value:unknown)=>void;addEventListener:(event:string,callback:(event:MessageEvent)=>void)=>void};
 declare global {interface Window {chrome?:{webview?:Webview}}}
 export const native=!!window.chrome?.webview;
-export const initial:State={modelsPath:'',modelsFreeBytes:null,lastTask:null,voiceSource:"",recording:false,canUndo:false,settings:defaults,chat:[],log:[],notes:[],busy:false,mic:false,status:'idle',transcript:'',level:0,progress:0,progressName:'',pending:null,systemVoices:[],hasKey:false,version:'2.1.2',modelReady:false,voiceReady:false,monitors:[]};
+export const initial:State={voiceDraft:null,microphones:[],headphones:[],modelsPath:'',modelsFreeBytes:null,lastTask:null,voiceSource:"",recording:false,canUndo:false,settings:defaults,chat:[],log:[],notes:[],busy:false,mic:false,status:'idle',transcript:'',level:0,progress:0,progressName:'',pending:null,systemVoices:[],hasKey:false,version:'2.1.3',modelReady:false,voiceReady:false,monitors:[]};
 let preview:State={...initial,settings:{...defaults,...JSON.parse(localStorage.getItem('jarvis-preview')||'{}')}};
 const pending=new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:number}>();
 let current=initial;

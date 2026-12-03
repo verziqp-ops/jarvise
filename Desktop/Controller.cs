@@ -22,8 +22,15 @@ public sealed class Controller {
     public Controller(App application){
         app=application;
         downloads=new(store.Settings.ModelDirectory.Length>0?store.Settings.ModelDirectory:store.DefaultModelsRoot,(name,value)=>OnUi(()=>{progressName=name;progress=value;Publish();ShowPanel();}));
-        voice.Event=(name,value)=>OnUi(()=>{switch(name){case "level":level=Convert.ToDouble(value);main?.SendLevel(level);panel?.SendLevel(level);return;case "listening":status="listening";ShowPanel();break;case "partial":transcript=value?.ToString()??"";break;case "error":Error(value?.ToString()??"Microphone error");break;case "idle":status="idle";transcript="";break;}Publish();});
-        voice.Command=text=>OnUi(()=>_ = Submit(text));voice.Busy=()=>busy&&approval==null;
+        voice.Event=(name,value)=>OnUi(()=>{switch(name){case "level":level=Convert.ToDouble(value);main?.SendLevel(level);panel?.SendLevel(level);return;case "listening":voiceDraft=null;status="listening";ShowPanel();break;case "partial":transcript=value?.ToString()??"";break;case "error":Error(value?.ToString()??"Microphone error");break;case "idle":if(voiceDraft==null){status="idle";transcript="";}break;}Publish();});
+        voice.Command=text=>OnUi(()=>{
+            var command=Rules.Normalize(text);
+            if((approval!=null&&command is ("підтверджую" or "подтверждаю" or "confirm")) ||
+                (busy&&command is ("стоп" or "stop" or "скасувати" or "cancel" or "отмена"))){_ = Submit(text);return;}
+            if(busy||command is ("підтверджую" or "подтверждаю" or "confirm" or "стоп" or "stop" or "скасувати" or "cancel" or "отмена"))return;
+            if(store.Settings.ReviewVoice){voiceDraft=text;status="review";ShowPanel();Publish();}
+            else _ = Submit(text);
+        });voice.Busy=()=>busy&&approval==null;
     }
     void OnUi(Action action){if(app.Dispatcher.CheckAccess())action();else app.Dispatcher.BeginInvoke(action);}
     public async Task Initialize(){
@@ -39,18 +46,19 @@ public sealed class Controller {
         try{RegisterKeys(store.Settings);}catch(Exception e){store.Record("Hotkeys",e.Message,false);}
         focusTimer.Tick+=(_,_)=>{var handle=Native.GetForegroundWindow();if(Native.External(handle))target=handle;};focusTimer.Start();
         try{systemVoices=Voice.Voices();}catch(Exception e){store.Record("Windows voices",e.Message,false);}
+        try{RefreshAudioDevices();}catch(Exception e){store.Record("Audio devices",e.Message,false);}
         if(store.Settings.Avatar)await ShowCompanion();
         Publish();
     }
-    object State()=>new{settings=store.Settings,chat=store.Chat,log=store.Log,notes=store.Notes,busy,mic=voice.Enabled,status,transcript,level,progress,progressName,pending=approval==null?null:new{id=approvalId,title=approvalTitle,detail=approvalDetail,mode=approvalMode},systemVoices,hasKey=store.Key.Length>0,version="2.1.2",modelsPath=downloads.Root,modelsFreeBytes=ModelStorage.FreeBytes(downloads.Root),lastTask,recording=recorder.Active,canUndo=undo!=null,voiceSource=VoiceSource(),modelReady=File.Exists(store.Settings.LocalModel),voiceReady=VoiceReady(),monitors=Forms.Screen.AllScreens.Select((s,i)=>$"{i+1} · {s.Bounds.Width}×{s.Bounds.Height}").ToArray()};
+    object State()=>new{settings=store.Settings,chat=store.Chat,log=store.Log,notes=store.Notes,busy,mic=voice.Enabled,status,transcript,level,progress,progressName,pending=approval==null?null:new{id=approvalId,title=approvalTitle,detail=approvalDetail,mode=approvalMode},systemVoices,hasKey=store.Key.Length>0,version="2.1.3",voiceDraft,microphones,headphones,modelsPath=downloads.Root,modelsFreeBytes=ModelStorage.FreeBytes(downloads.Root),lastTask,recording=recorder.Active,canUndo=undo!=null,voiceSource=VoiceSource(),modelReady=File.Exists(store.Settings.LocalModel),voiceReady=VoiceReady(),monitors=Forms.Screen.AllScreens.Select((s,i)=>$"{i+1} · {s.Bounds.Width}×{s.Bounds.Height}").ToArray()};
     public void Publish(){if(panel!=null)PositionPanel();var state=State();main?.Send(state);panel?.Send(state);companion?.Send(state);}
     void PositionPanel(){
         var s=store.Settings;var monitors=Forms.Screen.AllScreens;var work=monitors[Math.Clamp(s.Monitor,0,monitors.Length-1)].WorkingArea;
         var dpi=main==null?new System.Windows.DpiScale(1,1):System.Windows.Media.VisualTreeHelper.GetDpi(main);
-        var compact=!busy&&status!="listening"&&status!="error"&&approval==null;
-        panel.MinWidth=70;panel.MinHeight=50;
-        panel.Width=approval!=null?430:compact?96:s.OverlaySize switch{0=>330,2=>450,_=>390};
-        panel.Height=approval!=null?300:compact?56:status=="error"?160:progressName.Length>0?132:96;panel.Opacity=Math.Clamp(s.Opacity,.65,1);
+        var compact=!busy&&status!="listening"&&status!="error"&&approval==null&&voiceDraft==null;
+        panel.MinWidth=64;panel.MinHeight=38;
+        panel.Width=approval!=null?380:compact?76:s.OverlaySize switch{0=>272,2=>360,_=>310};
+        panel.Height=approval!=null?296:compact?40:voiceDraft!=null?116:status=="error"?104:66;panel.Opacity=Math.Clamp(s.Opacity,.65,1);
         panel.Left=s.OverlayCorner=="left"?work.Left/dpi.DpiScaleX+18:work.Right/dpi.DpiScaleX-panel.Width-18;
         panel.Top=work.Bottom/dpi.DpiScaleY-panel.Height-18;
     }
@@ -66,7 +74,7 @@ public sealed class Controller {
     void ValidateSettings(Settings s){
         if(!new[]{"uk","ru","en"}.Contains(s.Language)||!new[]{"uk","ru","en"}.Contains(s.SpeechLanguage)||!new[]{"uk","ru","en"}.Contains(s.ReplyLanguage))throw new InvalidOperationException("Unsupported language");
         if(!double.IsFinite(s.VoicePitch)||Math.Abs(s.VoicePitch)>6)throw new InvalidOperationException("Pitch must be between -6 and 6 semitones");
-        if(s.VoiceEngine is not ("piper" or "system" or "custom"))throw new InvalidOperationException("Unknown voice engine");
+        if(s.VoiceEngine is not ("piper" or "system" or "custom" or "neural"))throw new InvalidOperationException("Unknown voice engine");
         if(s.Mode is not ("local" or "cloud")||s.WakeWord.Trim().Length is <1 or >40||s.Volume is <0 or >100||s.Rate is <-10 or >10||s.Opacity is <.65 or >1||!double.IsFinite(s.Opacity))throw new InvalidOperationException("Invalid settings");
         foreach(var key in new[]{"trash","input","open"})if(!s.Confirmations.TryGetValue(key,out var mode)||mode is not ("voice" or "button" or "off"))throw new InvalidOperationException("Invalid confirmation setting");
         if(s.Scenarios.Count>200||s.Scenarios.Select(x=>x.Id).Distinct().Count()!=s.Scenarios.Count)throw new InvalidOperationException("Invalid scenario list");
@@ -77,13 +85,29 @@ public sealed class Controller {
         settings.ModelDirectory=store.Settings.ModelDirectory;
         ValidateSettings(settings);var previous=store.Settings;
         try{RegisterKeys(settings);}catch{RegisterKeys(previous);throw;}
-        if(previous.SpeechLanguage!=settings.SpeechLanguage||previous.WakeWord!=settings.WakeWord)await voice.Stop();
-        store.Save(settings);PositionPanel();if(!settings.Overlay)panel.Hide();Publish();
+        bool restart=voice.Enabled&&(previous.SpeechLanguage!=settings.SpeechLanguage||previous.WakeWord!=settings.WakeWord||previous.Microphone!=settings.Microphone||previous.LargerUkrainianSpeech!=settings.LargerUkrainianSpeech);
+        if(restart)await voice.Stop();
+        store.Save(settings);PositionPanel();if(!settings.Overlay)panel.Hide();Publish();if(restart)await Listen(false);
     }
     public async Task<object?> Handle(string method,JsonElement args,Shell sender){
         string Str(string key)=>args.TryGetProperty(key,out var value)?value.GetString()??"":"";
         switch(method){
             case "state":return State();
+            case "refreshAudio":RefreshAudioDevices();Publish();return true;
+            case "saveSpeechKey":store.SaveSpeechKey(Str("key").Trim());return true;
+            case "reference":Native.Open(Str("id") switch {
+                "jarvis"=>"https://www.youtube.com/watch?v=nGIwJ53XpxU",
+                "mita"=>"https://www.youtube.com/watch?v=r-bgCU8a5CM",
+                "anime"=>"https://voicevox.hiroshiba.jp/",
+                "azure"=>"https://speech.microsoft.com/portal/voicegallery",
+                _=>throw new InvalidOperationException("Unknown reference")
+            });return true;
+            case "reviewVoice":{
+                if(voiceDraft==null||busy)return false;
+                var phrase=Str("text").Trim();if(phrase.Length==0||phrase.Length>2000)return false;
+                voiceDraft=null;status="idle";Publish();await Submit(phrase);return true;
+            }
+            case "discardVoice":voiceDraft=null;status="idle";transcript="";Publish();return true;
             case "patchSettings":{
                 var node=System.Text.Json.Nodes.JsonNode.Parse(Json.Encode(store.Settings))!.AsObject();
                 foreach(var property in args.EnumerateObject())node[property.Name]=System.Text.Json.Nodes.JsonNode.Parse(property.Value.GetRawText());
@@ -109,7 +133,7 @@ public sealed class Controller {
             case "chooseModelsFolder":return await ChooseModelsFolder();
             case "download":await Download(Str("kind"));return true;
             case "testAI":{if(store.Settings.Mode=="local"&&!File.Exists(store.Settings.LocalModel)&&!await EnsureModelFolder())return false;await StartJob(async ct=>{var p=await LocalModel.Ask(store.Settings,store.Key,"Reply with an empty actions array and a short greeting.",[],"",false,null,downloads,Status,ct);store.Record("AI connection",p.Reply,true);});return true;}
-            case "previewVoice":if(store.Settings.VoiceEngine=="piper"&&!await EnsureModelFolder())return false;await StartJob(async ct=>{if(store.Settings.VoiceEngine=="piper")await downloads.Piper(store.Settings.ReplyLanguage,ct);await voice.Say(store.Settings.ReplyLanguage switch{"en"=>"I'm here. What can I help you with?","ru"=>"Я здесь. Чем могу помочь?",_=>"Я тут. Чим можу допомогти?"},store.Settings,downloads.Root,ct);});return true;
+            case "previewVoice":if(store.Settings.VoiceEngine=="piper"&&!await EnsureModelFolder())return false;await StartJob(async ct=>{if(store.Settings.VoiceEngine=="piper")await downloads.Piper(store.Settings.ReplyLanguage,ct);await voice.Say(store.Settings.ReplyLanguage switch{"en"=>"I'm here. What can I help you with?","ru"=>"Я здесь. Чем могу помочь?",_=>"Я тут. Чим можу допомогти?"},store.Settings,downloads.Root,ct,store.Settings.VoiceEngine=="neural"?store.SpeechKey:"");});return true;
             case "importVoice":return ImportVoice();
             case "importVoiceModel":return await ImportVoiceModel();
             case "importAvatar":{
@@ -124,14 +148,14 @@ public sealed class Controller {
             case "stopRecording":{var steps=recorder.Stop();Publish();return steps;}
             case "saveSession":store.Write("session.json",Native.CaptureSession());return true;
             case "restoreSession":return Native.RestoreSession(Json.Decode<List<Native.WindowPosition>>(File.ReadAllText(Path.Combine(store.Root,"session.json"))));
-            case "playClip":{var clip=store.Settings.Voices.FirstOrDefault(v=>v.Id==Str("id"))??throw new InvalidOperationException("Clip not found");await StartJob(ct=>Voice.Play(clip.Clip,store.Settings.Volume,ct));return true;}
+            case "playClip":{var clip=store.Settings.Voices.FirstOrDefault(v=>v.Id==Str("id"))??throw new InvalidOperationException("Clip not found");await StartJob(ct=>Voice.Play(clip.Clip,store.Settings.Volume,ct,device:store.Settings.Headphones));return true;}
             case "clearChat":if(busy)throw new InvalidOperationException("Зачекай завершення задачі.");store.Chat.Clear();store.Write("chat.json",store.Chat);Publish();return true;
             case "checkUpdates":update=await Updates.Check(store.Settings.UpdateRepository,CancellationToken.None);return update;
             case "downloadUpdate":{
                 if(update==null)throw new InvalidOperationException("Спочатку перевір оновлення.");
-                var dialog=new Microsoft.Win32.SaveFileDialog{FileName="Jarvis-"+update.Version+".zip",Filter="ZIP|*.zip",InitialDirectory=Directory.Exists(downloads.Root)?downloads.Root:Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
-                if(dialog.ShowDialog(main)!=true)return false;
-                await StartJob(async ct=>{await downloads.FileAsync(update.Url,dialog.FileName,ct,update.Hash);Native.Open(Path.GetDirectoryName(dialog.FileName)!);});return true;
+                await StartJob(ct=>InstallUpdate.Prepare(update,downloads,ct));
+                app.Dispatcher.BeginInvoke(new Action(Quit),DispatcherPriority.Background);
+                return true;
             }
             case "export":{var dialog=new Microsoft.Win32.SaveFileDialog{FileName="Jarvis-settings.json",Filter="JSON|*.json"};if(dialog.ShowDialog(main)==true){var exported=store.Settings with{ModelDirectory="",LocalModel="",LlamaPath="",VisionModel="",VisionProjector="",Avatar=false,Voices=store.Settings.Voices.Select(v=>v with{Clip="",ModelPath=""}).ToList()};File.WriteAllText(dialog.FileName,Json.Encode(exported));}return true;}
             case "import":{var dialog=new Microsoft.Win32.OpenFileDialog{Filter="JSON|*.json"};if(dialog.ShowDialog(main)==true){if(new FileInfo(dialog.FileName).Length>2_000_000)throw new InvalidOperationException("Settings file is too large");await SaveSettings(Json.Decode<Settings>(File.ReadAllText(dialog.FileName)));}return true;}
@@ -145,17 +169,20 @@ public sealed class Controller {
         File.Copy(dialog.FileName,clip.Clip);store.Settings.Voices.Add(clip);store.Save(store.Settings);Publish();return clip;
     }
     async Task Listen(bool arm=true){
-        try{if(!voice.Enabled){if(busy)throw new InvalidOperationException("Зачекай завершення задачі.");if(!await EnsureModelFolder())return;await StartJob(async ct=>{var path=await downloads.Speech(store.Settings.SpeechLanguage,ct);Status("Готую мікрофон…");await voice.Start(path,store.Settings.WakeWord);});}if(arm)voice.Arm();ShowPanel();Publish();}
+        try{if(!voice.Enabled){if(busy)throw new InvalidOperationException("Зачекай завершення задачі.");if(!await EnsureModelFolder())return;await StartJob(async ct=>{var path=await downloads.Speech(store.Settings.SpeechLanguage,ct,store.Settings.LargerUkrainianSpeech);Status("Готую мікрофон…");await voice.Start(path,store.Settings.WakeWord,store.Settings.Microphone);});}if(arm)voice.Arm();ShowPanel();Publish();}
         catch(Exception e){Error(e.Message);}
     }
     async Task Download(string kind){if(!await EnsureModelFolder())return;await StartJob(async ct=>{
         switch(kind){case "text":store.Settings.LlamaPath=await downloads.Llama(ct);store.Settings.LocalModel=await downloads.Text(ct);break;
-        case "speech":await downloads.Speech(store.Settings.SpeechLanguage,ct);break;
+        case "speech":await downloads.Speech(store.Settings.SpeechLanguage,ct,store.Settings.LargerUkrainianSpeech);break;
         case "voice":await downloads.Piper(store.Settings.ReplyLanguage,ct);break;
         case "vision":store.Settings.LlamaPath=await downloads.Llama(ct);var v=await downloads.Vision(ct);store.Settings.VisionModel=v.Model;store.Settings.VisionProjector=v.Projector;break;
         default:throw new InvalidOperationException("Unknown model");}
         store.Save(store.Settings);
     });}
+    string? voiceDraft;
+    Voice.AudioDevice[] microphones=[],headphones=[];
+    void RefreshAudioDevices(){microphones=Voice.Devices(true);headphones=Voice.Devices(false);}
     bool choosingFolder;
     async Task<bool> EnsureModelFolder()=>store.Settings.ModelDirectory.Length>0||await ChooseModelsFolder();
     async Task<bool> ChooseModelsFolder(){
@@ -215,7 +242,7 @@ public sealed class Controller {
                     var cancel=new CancellationTokenSource();timers.Add(cancel);undo=()=>cancel.Cancel();
                     _ = Task.Run(async()=>{try{await Task.Delay(TimeSpan.FromSeconds(step.Seconds),cancel.Token);OnUi(()=>{transcript="Таймер завершено.";ShowPanel();Publish();tray.ShowBalloonTip(5000,"Jarvis","Таймер завершено.",Forms.ToolTipIcon.Info);});}catch(OperationCanceledException){}finally{OnUi(()=>{timers.Remove(cancel);if(undo!=null)undo=null;cancel.Dispose();});}});output="Таймер запущено.";
                 }
-                else if(step.Type=="play_clip"){var clip=store.Settings.Voices.FirstOrDefault(v=>v.Id==step.Value)??throw new InvalidOperationException("Власний запис не знайдено.");await Voice.Play(clip.Clip,store.Settings.Volume,ct);output="Запис відтворено.";}
+                else if(step.Type=="play_clip"){var clip=store.Settings.Voices.FirstOrDefault(v=>v.Id==step.Value)??throw new InvalidOperationException("Власний запис не знайдено.");await Voice.Play(clip.Clip,store.Settings.Volume,ct,device:store.Settings.Headphones);output="Запис відтворено.";}
                 else if(step.Type=="save_session"){store.Write("session.json",Native.CaptureSession());output="Розташування вікон збережено.";}
                 else if(step.Type=="restore_session"){var previous=Native.CaptureSession();output=Native.RestoreSession(Json.Decode<List<Native.WindowPosition>>(File.ReadAllText(Path.Combine(store.Root,"session.json"))));undo=()=>Native.RestoreSession(previous);}
                 else if(step.Type=="open_chat"){
@@ -264,7 +291,7 @@ public sealed class Controller {
             var answer=plan.Reply.Length>0?plan.Reply:output;
             if(string.IsNullOrWhiteSpace(answer))answer="Готово.";
             store.Message("assistant",answer);transcript=answer;store.Save(store.Settings);Publish();
-            if(store.Settings.Speak){try{await voice.Say(answer.Length>600?answer[..600]:answer,store.Settings,downloads.Root,ct);}catch(OperationCanceledException){throw;}catch(Exception e){store.Record("Voice",e.Message,false);}}
+            if(store.Settings.Speak){try{await voice.Say(answer.Length>600?answer[..600]:answer,store.Settings,downloads.Root,ct,store.Settings.VoiceEngine=="neural"?store.SpeechKey:"");}catch(OperationCanceledException){throw;}catch(Exception e){store.Record("Voice",e.Message,false);}}
         });}catch(OperationCanceledException){store.Message("assistant","Задачу зупинено.");}catch(Exception e){store.Message("assistant",e.Message);Error(e.Message);}finally{Publish();}
     }
     async Task<Plan> Draft(string text){
@@ -283,7 +310,8 @@ public sealed class Controller {
     }
     bool VoiceReady(){var cfg=store.Settings;var (_,name)=Downloads.VoiceModel(cfg.ReplyLanguage,cfg.Voice!="jarvis");return cfg.VoiceEngine=="system"?systemVoices.Length>0:cfg.VoiceEngine=="custom"?File.Exists(cfg.Voices.FirstOrDefault(v=>v.Id==cfg.CustomVoice)?.ModelPath):File.Exists(Path.Combine(downloads.Root,"voices",name,name+".onnx"));}
     string VoiceSource(){
-        var cfg=store.Settings;if(cfg.VoiceEngine=="system")return "Windows · "+(cfg.SystemVoice.Length>0?cfg.SystemVoice:cfg.ReplyLanguage);
+        var cfg=store.Settings;if(cfg.VoiceEngine=="neural")return "Azure Speech · "+NeuralSpeech.VoiceFor(cfg).Name;
+        if(cfg.VoiceEngine=="system")return "Windows · "+(cfg.SystemVoice.Length>0?cfg.SystemVoice:cfg.ReplyLanguage);
         if(cfg.VoiceEngine=="custom")return "Piper · "+(cfg.Voices.FirstOrDefault(v=>v.Id==cfg.CustomVoice)?.Name??"Обери ONNX-модель");
         var (_,name)=Downloads.VoiceModel(cfg.ReplyLanguage,cfg.Voice!="jarvis");
         return "Piper · "+name+(cfg.ReplyLanguage=="uk"?cfg.Voice switch{"jarvis"=>" · Mykyta","anime"=>" · Tetiana",_=>" · Lada"}:"");
@@ -298,6 +326,6 @@ public sealed class Controller {
         store.Settings.Voices.Add(profile);store.Settings.VoiceEngine="custom";store.Settings.CustomVoice=profile.Id;store.Save(store.Settings);Publish();return profile;
     }
     void Error(string message){store.Record("Error",message,false);transcript=message;status="error";Publish();ShowPanel();}
-    void Stop(){job?.Cancel();approval?.TrySetResult(false);voice.StopSpeaking();Native.Stop();status="idle";transcript="";Publish();}
+    void Stop(){voiceDraft=null;job?.Cancel();approval?.TrySetResult(false);voice.StopSpeaking();Native.Stop();status="idle";transcript="";Publish();}
     void Quit(){Quitting=true;Stop();pause?.Cancel();foreach(var timer in timers)timer.Cancel();focusTimer.Stop();recorder.Dispose();voice.Dispose();tray.Dispose();foreach(var id in shortcuts.Keys)Native.UnregisterHotKey(new WindowInteropHelper(main).Handle,id);main.Browser.Dispose();panel.Browser.Dispose();companion?.Browser.Dispose();app.Shutdown();}
 }

@@ -58,3 +58,10 @@
 - [x] Вибір диска моделей перед першим завантаженням, показ вільного місця й перевірка місця перед записом/розпакуванням.
 - [x] Перенесення наявних моделей зі звіркою SHA256 до видалення старих копій.
 - [x] Portable-Jarvis.cmd для нових налаштувань, історії та кешу інтерфейсу поруч із програмою.
+
+## 2.1.3
+
+- Microphone and playback selection, editable speech review before execution, and an optional larger Ukrainian Vosk model.
+- Reference recordings in the app and optional Azure Neural voices using a separately stored Azure key. The reference voices are examples, not included voice models.
+- Smaller rounded Windows mini-panel, short download status and editable voice drafts.
+- In-app installation and restart for subsequent updates, with verified downloads and file rollback on installation errors. An initial patch is required to upgrade from 2.1.2.

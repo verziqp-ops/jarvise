@@ -42,8 +42,8 @@ public sealed class Downloads(string root,Action<string,double> progress) {
             var relative=Path.GetRelativePath(output,match);if(Directory.Exists(target)) Directory.Delete(target,true);Directory.Move(output,target);return Path.Combine(target,relative);
         }finally{Directory.Delete(staging,true);}
     }
-    public async Task<string> Speech(string language,CancellationToken ct) {
-        var model=language switch{"en"=>"vosk-model-small-en-us-0.15","ru"=>"vosk-model-small-ru-0.22",_=>"vosk-model-small-uk-v3-nano"};
+    public async Task<string> Speech(string language,CancellationToken ct,bool largerUkrainian=false) {
+        var model=language switch{"en"=>"vosk-model-small-en-us-0.15","ru"=>"vosk-model-small-ru-0.22",_=>largerUkrainian?"vosk-model-small-uk-v3-small":"vosk-model-small-uk-v3-nano"};
         var file=await Unpack("https://alphacephei.com/vosk/models/"+model+".zip",model,"final.mdl",ct);
         return Path.GetDirectoryName(Path.GetDirectoryName(file))!;
     }
@@ -97,6 +97,6 @@ public static class Updates {
         if(response.StatusCode==System.Net.HttpStatusCode.NotFound)return null;
         response.EnsureSuccessStatusCode();var result=Json.Decode<UpdateInfo>(await response.Content.ReadAsStringAsync(ct));
         if(!Version.TryParse(result.Version,out var version)||!System.Text.RegularExpressions.Regex.IsMatch(result.Hash,@"^[a-fA-F0-9]{64}$")||!Uri.TryCreate(result.Url,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.Host!="github.com"||!uri.AbsolutePath.StartsWith("/"+repository+"/releases/download/",StringComparison.Ordinal))throw new InvalidDataException("Invalid update manifest");
-        return version>new Version(2,1,2)?result:null;
+        return version>new Version(2,1,3)?result:null;
     }
 }
