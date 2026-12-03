@@ -4,11 +4,12 @@ test('settings, voice engine, languages and scenario editor persist in preview',
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');
  await page.getByRole('button',{name:'Голос і стиль',exact:true}).click();
- await page.getByRole('combobox').first().selectOption('system');
+ const engine=page.getByRole('combobox').filter({has:page.getByRole('option',{name:'Piper · Local'})});
+ await engine.selectOption('system');
  await expect(page.getByText('Голос Windows',{exact:true})).toBeVisible();
  await page.locator('.voice-card').filter({hasText:'Аніме'}).click();
  await expect(page.getByText('Голос Windows',{exact:true})).toHaveCount(0);
- await expect(page.getByRole('combobox').first()).toHaveValue('piper');
+ await expect(engine).toHaveValue('piper');
  await page.getByRole('button',{name:'Налаштування',exact:true}).click();
  await page.getByLabel('Мова інтерфейсу',{exact:true}).selectOption('en');
  await expect(page.getByRole('button',{name:'My commands',exact:true})).toBeVisible();
