@@ -60,6 +60,9 @@ jobs:
           $version = '2.1.2'
           $zip = "Jarvis-Assistant-$version-Windows-x64.zip"
           Compress-Archive -Path artifacts/Jarvis/* -DestinationPath $zip
+          $patch = 'Jarvis-2.1.1-to-2.1.2-update.zip'
+          $patchItems = @('Jarvis.exe','Jarvis.dll','Jarvis.Core.dll','Jarvis.deps.json','Jarvis.runtimeconfig.json','Portable-Jarvis.cmd','wwwroot') | ForEach-Object { "artifacts/Jarvis/$_" }
+          Compress-Archive -Path $patchItems -DestinationPath $patch
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           @{version=$version; url="https://github.com/${{ github.repository }}/releases/download/v$version/$zip"; hash=$hash; notes='Development build: model drive selection, verified cache migration, portable launcher, disk-space checks, voice selection and compact panel. See README for remaining limitations.'} | ConvertTo-Json | Set-Content update.json -Encoding utf8
           gh release view "v$version" --repo "${{ github.repository }}" 2>$null
@@ -67,5 +70,5 @@ jobs:
             gh release create "v$version" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Jarvis Assistant $version" --notes "Development build for Windows 11 x64. Extract the entire ZIP and run Jarvis.exe. Includes the inference engine. Models download on demand. Voice cloning and unrestricted autonomous gameplay are not included."
             if ($LASTEXITCODE -ne 0) { throw 'Could not create release' }
           }
-          gh release upload "v$version" $zip update.json --repo "${{ github.repository }}" --clobber
+          gh release upload "v$version" $zip $patch update.json --repo "${{ github.repository }}" --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Could not upload release assets' }

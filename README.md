@@ -73,3 +73,5 @@ Existing managed model files are copied, SHA256 verified, and settings committed
 Normal Jarvis.exe startup still keeps small settings and WebView cache in %LOCALAPPDATA%\Jarvis Desktop; the portable launcher keeps new data on the drive where it was extracted. Both modes use the chosen model directory. Do not run both modes at the same time; exit Jarvis in the tray before switching.
 
 Cloud mode avoids the local language-model download but needs a compatible provider API key and quota. ChatGPT Plus is separate from provider API billing. Without another drive, available cloud access or enough free disk space, a local model cannot be installed.
+
+Existing 2.1.1 users can download the much smaller Jarvis-2.1.1-to-2.1.2-update.zip, exit Jarvis in the tray, and extract all patch contents into the existing app folder, replacing the matching files. The patch is not a standalone app: it reuses the existing .NET/native runtime files. A full self-contained ZIP is also provided.
