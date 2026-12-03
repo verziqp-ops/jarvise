@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/node_modules/
+frontend/dist/
+artifacts/
+.vs/
+*.user
+.env*
+*.pfx
+*.log
+playwright-report/
+test-results/

@@ -1,0 +1,30 @@
+name: Build Windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: dotnet run --project Tests/Jarvis.Tests.csproj
+      - run: dotnet publish Desktop/Jarvis.Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/Jarvis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Windows-x64
+          path: artifacts/Jarvis/
