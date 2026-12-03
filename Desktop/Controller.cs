@@ -164,7 +164,7 @@ public sealed class Controller {
         choosingFolder=true;
         try{
             var dialog=new Forms.FolderBrowserDialog{UseDescriptionForTitle=true,Description="Обери диск або папку для моделей. Усередині створю папку Jarvis Models і перенесу наявні моделі після перевірки.",ShowNewFolderButton=true};
-            var preferred=DriveInfo.GetDrives().Where(d=>d.IsReady&&d.DriveType==DriveType.Fixed).OrderBy(d=>string.Equals(d.RootDirectory.FullName,Path.GetPathRoot(store.Root),StringComparison.OrdinalIgnoreCase)).ThenByDescending(d=>d.AvailableFreeSpace).FirstOrDefault();
+            var preferred=DriveInfo.GetDrives().Where(d=>d.IsReady&&d.DriveType==DriveType.Fixed).OrderByDescending(d=>d.AvailableFreeSpace).FirstOrDefault();
             dialog.SelectedPath=store.Settings.ModelDirectory.Length>0?store.Settings.ModelDirectory:preferred?.RootDirectory.FullName??downloads.Root;
             if(dialog.ShowDialog()!=Forms.DialogResult.OK)return false;
             var selected=Path.GetFullPath(dialog.SelectedPath);
