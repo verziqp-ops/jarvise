@@ -92,6 +92,6 @@ public static class Updates {
         if(response.StatusCode==System.Net.HttpStatusCode.NotFound)return null;
         response.EnsureSuccessStatusCode();var result=Json.Decode<UpdateInfo>(await response.Content.ReadAsStringAsync(ct));
         if(!Version.TryParse(result.Version,out var version)||!System.Text.RegularExpressions.Regex.IsMatch(result.Hash,@"^[a-fA-F0-9]{64}$")||!Uri.TryCreate(result.Url,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.Host!="github.com"||!uri.AbsolutePath.StartsWith("/"+repository+"/releases/download/",StringComparison.Ordinal))throw new InvalidDataException("Invalid update manifest");
-        return version>new Version(2,1,0)?result:null;
+        return version>new Version(2,1,1)?result:null;
     }
 }

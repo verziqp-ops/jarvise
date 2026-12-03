@@ -1,5 +1,5 @@
 <Project>
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
-    <Content Include="$(NuGetPackageRoot)vosk/0.3.38/build/lib/win-x64/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)/vosk/0.3.38/build/lib/win-x64/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

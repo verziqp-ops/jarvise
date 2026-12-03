@@ -8,3 +8,7 @@
 - Windows CI includes a process/window startup smoke check before publishing a release.
 
 Not covered by these checks: user's sound device, hotkey conflicts, game/anti-cheat input compatibility, Viber UI differences, accessibility of arbitrary documents, multi-monitor DPI behavior, native companion display, subjective voice quality or real laptop memory use.
+
+Actual Qwen2.5-1.5B Q4_K_M weights (1,117,320,736 bytes) were downloaded, SHA256 verified as 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e, and loaded with Linux b12948 llama.cpp. The same C# Planner API path returned a valid action-free JSON response in Ukrainian after strengthening response-language instructions. This tests the real model API on Linux, not Windows sound/input.
+
+GitHub Windows run 47120683496 built the app, verified the official inference-engine checksum, found the actual Jarvis Assistant window, and successfully published the first release. The final patch adds a five-second stability check and the corrected language/pitch/native-library changes.

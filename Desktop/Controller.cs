@@ -42,7 +42,7 @@ public sealed class Controller {
         if(store.Settings.Avatar)await ShowCompanion();
         Publish();
     }
-    object State()=>new{settings=store.Settings,chat=store.Chat,log=store.Log,notes=store.Notes,busy,mic=voice.Enabled,status,transcript,level,progress,progressName,pending=approval==null?null:new{id=approvalId,title=approvalTitle,detail=approvalDetail,mode=approvalMode},systemVoices,hasKey=store.Key.Length>0,version="2.1.0",lastTask,recording=recorder.Active,canUndo=undo!=null,voiceSource=VoiceSource(),modelReady=File.Exists(store.Settings.LocalModel),voiceReady=VoiceReady(),monitors=Forms.Screen.AllScreens.Select((s,i)=>$"{i+1} · {s.Bounds.Width}×{s.Bounds.Height}").ToArray()};
+    object State()=>new{settings=store.Settings,chat=store.Chat,log=store.Log,notes=store.Notes,busy,mic=voice.Enabled,status,transcript,level,progress,progressName,pending=approval==null?null:new{id=approvalId,title=approvalTitle,detail=approvalDetail,mode=approvalMode},systemVoices,hasKey=store.Key.Length>0,version="2.1.1",lastTask,recording=recorder.Active,canUndo=undo!=null,voiceSource=VoiceSource(),modelReady=File.Exists(store.Settings.LocalModel),voiceReady=VoiceReady(),monitors=Forms.Screen.AllScreens.Select((s,i)=>$"{i+1} · {s.Bounds.Width}×{s.Bounds.Height}").ToArray()};
     public void Publish(){if(panel!=null)PositionPanel();var state=State();main?.Send(state);panel?.Send(state);companion?.Send(state);}
     void PositionPanel(){
         var s=store.Settings;var monitors=Forms.Screen.AllScreens;var work=monitors[Math.Clamp(s.Monitor,0,monitors.Length-1)].WorkingArea;
@@ -65,6 +65,7 @@ public sealed class Controller {
     }
     void ValidateSettings(Settings s){
         if(!new[]{"uk","ru","en"}.Contains(s.Language)||!new[]{"uk","ru","en"}.Contains(s.SpeechLanguage)||!new[]{"uk","ru","en"}.Contains(s.ReplyLanguage))throw new InvalidOperationException("Unsupported language");
+        if(!double.IsFinite(s.VoicePitch)||Math.Abs(s.VoicePitch)>6)throw new InvalidOperationException("Pitch must be between -6 and 6 semitones");
         if(s.VoiceEngine is not ("piper" or "system" or "custom"))throw new InvalidOperationException("Unknown voice engine");
         if(s.Mode is not ("local" or "cloud")||s.WakeWord.Trim().Length is <1 or >40||s.Volume is <0 or >100||s.Rate is <-10 or >10||s.Opacity is <.65 or >1||!double.IsFinite(s.Opacity))throw new InvalidOperationException("Invalid settings");
         foreach(var key in new[]{"trash","input","open"})if(!s.Confirmations.TryGetValue(key,out var mode)||mode is not ("voice" or "button" or "off"))throw new InvalidOperationException("Invalid confirmation setting");

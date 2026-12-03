@@ -61,6 +61,7 @@ public record Settings {
     public string Style { get; set; } = "professional";
     public string StyleDescription { get; set; } = "";
     public bool Speak { get; set; } = true;
+    public double VoicePitch {get;set;} = 0;
     public int Volume { get; set; } = 80;
     public int Rate { get; set; } = 0;
     public int Lexicon { get; set; } = 0;

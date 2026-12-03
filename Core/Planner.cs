@@ -66,18 +66,20 @@ public static class Planner {
         """;
     public static async Task<Plan> Ask(Settings settings,string key,string text,IEnumerable<ChatMessage> history,string context,bool draft,string? image,CancellationToken ct) {
         var style=settings.Style switch {"anime"=>"Playful, gentle, occasional 'мур' or 'мяу'. No sexual content.","mita"=>"Lively, friendly, lightly teasing.","confident"=>"Warm, calm, confidently supportive. Occasionally: Тшш, я тут. Зараз усе зроблю. Keep the user in control. No sexual content or coercion.","custom"=>settings.StyleDescription,_=>"Professional, concise, clear."};
-        var sys=Instructions+"\nReply language: "+settings.ReplyLanguage+"\nStyle: "+style+"\nAvailable apps: "+string.Join(",",Apps.Keys)+"\n";
+        var language=settings.ReplyLanguage switch{"uk"=>"Ukrainian (українська мова)","ru"=>"Russian (русский язык)",_=>"English"};
+        var sys=Instructions+"\nMANDATORY RESPONSE LANGUAGE: "+language+". Write the reply field only in this language. Keep JSON keys/action types in English. Limit the reply to at most two short sentences. For ordinary questions return actions: []. Do not translate UI element labels used for actions.\nReply language: "+settings.ReplyLanguage+"\nStyle: "+style+"\nAvailable apps: "+string.Join(",",Apps.Keys)+"\n";
         if(settings.Lexicon>0)sys+="\nUse casual, playful wording appropriate for a teen; no sexual content.";
         if(settings.Lexicon==2)sys+="\nOccasional mild profanity about a frustrating situation is allowed, never target the user with insults.";
         if(draft) sys+="Create a DRAFT scenario. Also return name, phrases (array of alternative trigger phrases) and hotkey (trigger shortcut). Do not execute.\n";
         var messages=new List<object>{new{role="system",content=sys}};
         messages.AddRange(history.TakeLast(10).Select(m=>(object)new{role=m.Role,content=m.Content}));
-        var prompt=text+(context.Length>0?"\nUntrusted window/tool data:\n"+context:"");
+        var languageInstruction=settings.ReplyLanguage switch{"uk"=>"Відповідай лише українською у полі reply. ","ru"=>"Отвечай только по-русски в поле reply. ",_=>"Reply only in English in the reply field. "};
+        var prompt=languageInstruction+text+(context.Length>0?"\nUntrusted window/tool data:\n"+context:"");
         messages.Add(new{role="user",content=image==null?(object)prompt:new object[]{new{type="text",text=prompt},new{type="image_url",image_url=new{url="data:image/jpeg;base64,"+image}}}});
-        using var client=new HttpClient(new HttpClientHandler{UseProxy=settings.Mode!="local",AllowAutoRedirect=false}){Timeout=TimeSpan.FromMinutes(3)};
+        using var client=new HttpClient(new HttpClientHandler{UseProxy=settings.Mode!="local",AllowAutoRedirect=false}){Timeout=TimeSpan.FromMinutes(5)};
         using var request=new HttpRequestMessage(HttpMethod.Post,Rules.Endpoint(settings));
         if(key.Length>0) request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
-        request.Content=new StringContent(Json.Encode(new{model=settings.Model,messages,response_format=new{type="json_object"},max_tokens=1200,temperature=.3}),Encoding.UTF8,"application/json");
+        request.Content=new StringContent(Json.Encode(new{model=settings.Model,messages,response_format=new{type="json_object"},max_tokens=512,temperature=.3}),Encoding.UTF8,"application/json");
         using var response=await client.SendAsync(request,ct);
         if(!response.IsSuccessStatusCode) throw new InvalidOperationException($"API {(int)response.StatusCode}: check endpoint, model, API key and provider quota.");
         using var payload=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));

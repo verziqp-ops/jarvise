@@ -74,7 +74,8 @@ public sealed class Voice : IDisposable {
                     var error=piper.StandardError.ReadToEndAsync(ct);var stdout=piper.StandardOutput.ReadToEndAsync(ct);
                     await piper.StandardInput.WriteLineAsync(text.AsMemory(),ct);piper.StandardInput.Close();await piper.WaitForExitAsync(ct);await stdout;
                     if(piper.ExitCode!=0)throw new InvalidOperationException("Piper: "+await error);
-                    await Play(output,settings.Volume,ct);
+                    var pitch=settings.VoicePitch+(settings.VoiceEngine=="custom"?0:settings.Voice switch{"anime"=>1.5,"mita"=>.5,"confident"=>-1.5,_=>-1});
+                    await Play(output,settings.Volume,ct,pitch);
                 }finally{if(piper!=null){if(!piper.HasExited)piper.Kill(true);piper.Dispose();piper=null;}if(File.Exists(output))File.Delete(output);}
             }else{
                 synthesizer=new SpeechSynthesizer{Volume=settings.Volume,Rate=settings.Rate};
@@ -85,7 +86,7 @@ public sealed class Voice : IDisposable {
             }
         }finally{Speaking=false;}
     }
-    public static async Task Play(string path,int volume,CancellationToken ct){using WaveStream reader=Path.GetExtension(path).Equals(".mp4",StringComparison.OrdinalIgnoreCase)?new MediaFoundationReader(path):new AudioFileReader(path);var samples=new SampleChannel(reader){Volume=Math.Clamp(volume,0,100)/100f};using var output=new WaveOutEvent();output.Init(samples);output.Play();try{while(output.PlaybackState==PlaybackState.Playing)await Task.Delay(80,ct);}finally{output.Stop();}}
+    public static async Task Play(string path,int volume,CancellationToken ct,double semitones=0){using WaveStream reader=Path.GetExtension(path).Equals(".mp4",StringComparison.OrdinalIgnoreCase)?new MediaFoundationReader(path):new AudioFileReader(path);var samples=new SampleChannel(reader){Volume=Math.Clamp(volume,0,100)/100f};ISampleProvider signal=samples;if(Math.Abs(semitones)>.01)signal=new SmbPitchShiftingSampleProvider(signal){PitchFactor=(float)Math.Pow(2,semitones/12)};using var output=new WaveOutEvent();output.Init(signal);output.Play();try{while(output.PlaybackState==PlaybackState.Playing)await Task.Delay(80,ct);}finally{output.Stop();}}
     public void StopSpeaking(){synthesizer?.SpeakAsyncCancelAll();synthesizer?.Dispose();synthesizer=null;if(piper!=null&&!piper.HasExited)piper.Kill(true);Speaking=false;}
     public void Dispose(){StopSpeaking();input?.Dispose();lifetime?.Cancel();}
 }

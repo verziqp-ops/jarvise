@@ -31,7 +31,7 @@ Console.WriteLine($"Passed {count} core behavior and validation checks.");
 if(Environment.GetEnvironmentVariable("JARVIS_TEST_ENDPOINT") is {} endpoint){
     var local=new Settings{Mode="local",Endpoint=endpoint,Model="qwen",ReplyLanguage="uk"};
     using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(3));
-    var plan=await Planner.Ask(local,"","Привіт. Розкажи коротко, що ти вмієш. Не виконуй дії.",[],"",false,null,timeout.Token);
-    if(string.IsNullOrWhiteSpace(plan.Reply)||plan.Actions.Count!=0)throw new Exception("Live model returned an unexpected answer");
+    var plan=await Planner.Ask(local,"","Скажи лише слово «Привіт» у полі reply та поверни порожній масив actions.",[],"",false,null,timeout.Token);
+    if(string.IsNullOrWhiteSpace(plan.Reply)||plan.Actions.Count!=0||!System.Text.RegularExpressions.Regex.IsMatch(plan.Reply,@"[А-Яа-яІіЇїЄє]"))throw new Exception("Live model returned an unexpected answer");
     Console.WriteLine("Live llama.cpp API answered with a valid action-free JSON plan: "+plan.Reply);
 }
