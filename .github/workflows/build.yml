@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   windows:
     runs-on: windows-latest
@@ -23,8 +23,46 @@ jobs:
       - run: npm run build
         working-directory: frontend
       - run: dotnet run --project Tests/Jarvis.Tests.csproj
+      - name: Download verified Windows inference engine
+        shell: pwsh
+        run: |
+          Invoke-WebRequest 'https://github.com/ggml-org/llama.cpp/releases/download/b12948/llama-b12948-bin-win-cpu-x64.zip' -OutFile llama.zip
+          if ((Get-FileHash llama.zip -Algorithm SHA256).Hash -ne '44F151F8BCE9B3915FB7A0FA557F22C4498B7C1F307AB94E10910E25A9CDDCD1') { throw 'Engine checksum mismatch' }
+          Expand-Archive llama.zip engines/llama
       - run: dotnet publish Desktop/Jarvis.Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/Jarvis
+      - name: Windows startup smoke check
+        shell: pwsh
+        run: |
+          $process = Start-Process "$PWD/artifacts/Jarvis/Jarvis.exe" -WorkingDirectory "$PWD/artifacts/Jarvis" -PassThru
+          try {
+            $found = $false
+            for ($i=0; $i -lt 20; $i++) {
+              Start-Sleep -Seconds 1
+              $process.Refresh()
+              if ($process.HasExited) { throw 'Jarvis exited during startup' }
+              if ($process.MainWindowTitle -eq 'Jarvis Assistant') { $found = $true; break }
+            }
+            if (!$found) { throw 'Jarvis main window did not appear' }
+          } finally { if (!$process.HasExited) { Stop-Process -Id $process.Id } }
       - uses: actions/upload-artifact@v4
         with:
           name: Jarvis-Windows-x64
           path: artifacts/Jarvis/
+      - name: Publish downloadable development build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '2.1.0'
+          $zip = "Jarvis-Assistant-$version-Windows-x64.zip"
+          Compress-Archive -Path artifacts/Jarvis/* -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          @{version=$version; url="https://github.com/${{ github.repository }}/releases/download/v$version/$zip"; hash=$hash; notes='Development build: fixed model downloads, explicit voice engines, compact panel, task retry and screen tools. See README for remaining limitations.'} | ConvertTo-Json | Set-Content update.json -Encoding utf8
+          gh release view "v$version" --repo "${{ github.repository }}" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "v$version" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Jarvis Assistant $version" --notes "Development build for Windows 11 x64. Extract the entire ZIP and run Jarvis.exe. Includes the inference engine. Models download on demand. Voice cloning and unrestricted autonomous gameplay are not included."
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create release' }
+          }
+          gh release upload "v$version" $zip update.json --repo "${{ github.repository }}" --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Could not upload release assets' }

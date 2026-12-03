@@ -10,3 +10,6 @@ artifacts/
 *.log
 playwright-report/
 test-results/
+
+engines/
+frontend/*.tsbuildinfo

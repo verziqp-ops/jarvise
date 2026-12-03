@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using System.Speech.Synthesis;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 using Vosk;
 
 namespace Jarvis.Desktop;
@@ -26,7 +27,7 @@ public sealed class Voice : IDisposable {
                 await foreach(var bytes in channel.Reader.ReadAllAsync(ct)){
                     if(Speaking){recognizer.Reset();continue;}
                     double sum=0;for(int i=0;i+1<bytes.Length;i+=2){var n=BitConverter.ToInt16(bytes,i);sum+=(double)n*n;}var level=Math.Min(1,Math.Sqrt(sum/Math.Max(1,bytes.Length/2))/3500);
-                    Event("level",level);
+                    if(armed)Event("level",level);
                     if(armed&&DateTime.UtcNow>armedUntil){armed=false;recognizer.Reset();Event("idle",null);}
                     bool final=recognizer.AcceptWaveform(bytes,bytes.Length);using var doc=JsonDocument.Parse(final?recognizer.Result():recognizer.PartialResult());
                     var phrase=doc.RootElement.GetProperty(final?"text":"partial").GetString()??"";var match=pattern.Match(phrase);
@@ -52,13 +53,22 @@ public sealed class Voice : IDisposable {
         if(!settings.Speak||string.IsNullOrWhiteSpace(text))return;
         StopSpeaking();Speaking=true;
         try{
+            var female=settings.Voice!="jarvis";
+            var (_,modelName)=Downloads.VoiceModel(settings.ReplyLanguage,female);
             var piperPath=Directory.Exists(Path.Combine(modelRoot,"piper"))?Directory.GetFiles(Path.Combine(modelRoot,"piper"),"piper.exe",SearchOption.AllDirectories).FirstOrDefault():null;
-            var model=Path.Combine(modelRoot,"piper-voice","uk_UA-ukrainian_tts-medium.onnx");
-            if(settings.ReplyLanguage=="uk"&&piperPath!=null&&File.Exists(model)){
+            var model=Path.Combine(modelRoot,"voices",modelName,modelName+".onnx");
+            var custom=settings.Voices.FirstOrDefault(v=>v.Id==settings.CustomVoice);
+            if(settings.VoiceEngine=="custom") {
+                if(custom==null||!File.Exists(custom.ModelPath))throw new InvalidOperationException("Імпортуй ONNX-модель власного голосу, або обери Piper.");
+                if(custom.Language!=settings.ReplyLanguage)throw new InvalidOperationException("Мова власної моделі не збігається з мовою відповіді.");
+                model=custom.ModelPath;
+            }
+            if(settings.VoiceEngine is "piper" or "custom"){
+                if(piperPath==null||!File.Exists(model))throw new InvalidOperationException("Обраний голос ще не завантажено. Натисни «Завантажити голоси» у розділі Голос і стиль. Автоматична підміна Windows вимкнена.");
                 var output=Path.Combine(Path.GetTempPath(),"jarvis-"+Guid.NewGuid()+".wav");
                 try{
                     var info=new ProcessStartInfo(piperPath){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true,StandardInputEncoding=new System.Text.UTF8Encoding(false),WorkingDirectory=Path.GetDirectoryName(piperPath)!};
-                    var speaker=settings.Voice switch{"anime"=>"1","mita"=>"2",_=>"0"};var length=(1.0-settings.Rate*.035+(settings.Voice=="confident"?.12:0)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var speaker=settings.VoiceEngine=="custom"?custom!.Speaker.ToString():settings.ReplyLanguage=="uk"?(settings.Voice switch{"anime"=>"2","mita"=>"0","jarvis"=>"1",_=>"0"}):"0";var length=(1.0-settings.Rate*.035+(settings.Voice=="confident"?.12:0)).ToString(System.Globalization.CultureInfo.InvariantCulture);
                     foreach(var arg in new[]{"--model",model,"--output_file",output,"--speaker",speaker,"--length_scale",length})info.ArgumentList.Add(arg);
                     piper=Process.Start(info)??throw new InvalidOperationException("Piper did not start");
                     var error=piper.StandardError.ReadToEndAsync(ct);var stdout=piper.StandardOutput.ReadToEndAsync(ct);
@@ -75,7 +85,7 @@ public sealed class Voice : IDisposable {
             }
         }finally{Speaking=false;}
     }
-    public static async Task Play(string path,int volume,CancellationToken ct){using var reader=new AudioFileReader(path){Volume=Math.Clamp(volume,0,100)/100f};using var output=new WaveOutEvent();output.Init(reader);output.Play();try{while(output.PlaybackState==PlaybackState.Playing)await Task.Delay(80,ct);}finally{output.Stop();}}
+    public static async Task Play(string path,int volume,CancellationToken ct){using WaveStream reader=Path.GetExtension(path).Equals(".mp4",StringComparison.OrdinalIgnoreCase)?new MediaFoundationReader(path):new AudioFileReader(path);var samples=new SampleChannel(reader){Volume=Math.Clamp(volume,0,100)/100f};using var output=new WaveOutEvent();output.Init(samples);output.Play();try{while(output.PlaybackState==PlaybackState.Playing)await Task.Delay(80,ct);}finally{output.Stop();}}
     public void StopSpeaking(){synthesizer?.SpeakAsyncCancelAll();synthesizer?.Dispose();synthesizer=null;if(piper!=null&&!piper.HasExited)piper.Kill(true);Speaking=false;}
     public void Dispose(){StopSpeaking();input?.Dispose();lifetime?.Cancel();}
 }

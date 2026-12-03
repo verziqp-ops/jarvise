@@ -18,11 +18,12 @@ public sealed class App : Application {
     }
 }
 public sealed class Shell : Window {
-    readonly Controller controller;readonly bool overlay;
+    readonly Controller controller;readonly bool overlay;readonly bool companion;
     public WebView2 Browser {get;}=new();
     public bool Ready {get;private set;}
-    public Shell(Controller owner,bool mini){
-        controller=owner;overlay=mini;Title="Jarvis Assistant";Width=mini?400:1140;Height=mini?210:790;MinWidth=mini?300:790;MinHeight=mini?100:580;
+    public Shell(Controller owner,bool mini,bool avatar=false){
+        companion=avatar;
+        controller=owner;overlay=mini;Title="Jarvis Assistant";Width=mini?390:1040;Height=mini?96:Math.Min(820,SystemParameters.WorkArea.Height-40);MinWidth=mini?70:790;MinHeight=mini?50:560;
         WindowStyle=WindowStyle.None;ResizeMode=mini?ResizeMode.NoResize:ResizeMode.CanResize;ShowActivated=!mini;ShowInTaskbar=!mini;Topmost=mini;
         Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15,17,25));Content=Browser;
         if(!mini)WindowStartupLocation=WindowStartupLocation.CenterScreen;
@@ -33,6 +34,7 @@ public sealed class Shell : Window {
         await Browser.EnsureCoreWebView2Async(environment);
         var core=Browser.CoreWebView2;
         core.Settings.AreDevToolsEnabled=false;core.Settings.AreDefaultContextMenusEnabled=false;core.Settings.IsStatusBarEnabled=false;core.Settings.IsZoomControlEnabled=false;core.Settings.AreHostObjectsAllowed=false;
+        Directory.CreateDirectory(controller.AssetFolder);core.SetVirtualHostNameToFolderMapping("assets.jarvis.local",controller.AssetFolder,CoreWebView2HostResourceAccessKind.DenyCors);
         core.SetVirtualHostNameToFolderMapping("jarvis.local",Path.Combine(AppContext.BaseDirectory,"wwwroot"),CoreWebView2HostResourceAccessKind.DenyCors);
         core.NavigationStarting+=(_,e)=>{if(!e.Uri.StartsWith("https://jarvis.local/",StringComparison.Ordinal))e.Cancel=true;};
         core.NewWindowRequested+=(_,e)=>e.Handled=true;
@@ -44,7 +46,8 @@ public sealed class Shell : Window {
             catch(Exception error){core.PostWebMessageAsJson(Json.Encode(new{id,error=error.Message}));}
         };
         core.NavigationCompleted+=(_,_)=>{Ready=true;controller.Publish();};
-        core.Navigate("https://jarvis.local/index.html"+(overlay?"#overlay":""));
+        core.Navigate("https://jarvis.local/index.html"+(companion?"#avatar":overlay?"#overlay":""));
     }
+    public void SendLevel(double level){if(Ready)Browser.CoreWebView2.PostWebMessageAsJson(Json.Encode(new{@event="level",data=level}));}
     public void Send(object data){if(Ready)Browser.CoreWebView2.PostWebMessageAsJson(Json.Encode(new{ @event="state",data}));}
 }

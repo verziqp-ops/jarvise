@@ -20,6 +20,10 @@ public static class Native {
     [DllImport("user32.dll")] static extern void mouse_event(uint flags,int dx,int dy,uint data,UIntPtr extra);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out RECT rect);
+    [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr hwnd,int x,int y,int width,int height,bool repaint);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumCallback callback,IntPtr param);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    delegate bool EnumCallback(IntPtr hwnd,IntPtr param);
     [DllImport("user32.dll",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr hwnd,int index);
     [DllImport("user32.dll",EntryPoint="SetWindowLongW")] static extern int SetWindowLong(IntPtr hwnd,int index,int value);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
@@ -30,7 +34,8 @@ public static class Native {
     public static void Shortcut(string value){var(mod,key)=Rules.ParseHotkey(value);var pressed=new List<byte>();try{foreach(var pair in new[]{(2u,(byte)0x11),(1u,(byte)0x12),(4u,(byte)0x10),(8u,(byte)0x5b)})if((mod&pair.Item1)!=0){keybd_event(pair.Item2,0,0,UIntPtr.Zero);pressed.Add(pair.Item2);}keybd_event((byte)key,0,0,UIntPtr.Zero);pressed.Add((byte)key);}finally{foreach(var k in pressed.AsEnumerable().Reverse())keybd_event(k,0,2,UIntPtr.Zero);}}
     public static void Open(string value){Process.Start(new ProcessStartInfo(value){UseShellExecute=true});}
     public static void App(string value){
-        var name=value.ToLowerInvariant().Trim();var known=name switch{"calculator"=>"calc.exe","notepad"=>"notepad.exe","explorer"=>"explorer.exe","settings"=>"ms-settings:","discord"=>"discord://","steam"=>"steam://open/main","spotify"=>"spotify:",_=>""};
+        var name=value.ToLowerInvariant().Trim();var known=name switch{"calculator"=>"calc.exe","notepad"=>"notepad.exe","explorer"=>"explorer.exe","settings"=>"ms-settings:","discord"=>"discord://","chatgpt"=>"https://chatgpt.com/","viber"=>"viber://","steam"=>"steam://open/main","spotify"=>"spotify:",_=>""};
+        if(name=="viber"){var exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Viber","Viber.exe");if(File.Exists(exe)){Open(exe);return;}}
         if(known.Length>0){Open(known);return;}
         if(name.Length<2||name.IndexOfAny(['\\','/',':','"'])>=0)throw new InvalidOperationException("Вкажи назву встановленої програми.");
         foreach(var folder in new[]{Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu)}){
@@ -63,8 +68,10 @@ public static class Native {
             case "media":if(step.Value=="desktop"){Shortcut("Win+D");return "Робочий стіл.";}var media=step.Value switch{"up"=>0xaf,"down"=>0xae,"play"=>0xb3,"next"=>0xb0,"prev"=>0xb1,_=>throw new InvalidOperationException("Unknown media key")};keybd_event((byte)media,0,0,UIntPtr.Zero);keybd_event((byte)media,0,2,UIntPtr.Zero);return "Медіакоманду надіслано.";
             case "wait":await Task.Delay(TimeSpan.FromSeconds(Math.Min(30,step.Seconds)),ct);return "Готово.";
             case "highlight":Highlight(target,step.Value);return "Підсвічено на 5 секунд.";
+            case "screen_text":return ScreenText(target);
+            case "click_text":InvokeText(target,step.Value);return "Елемент активовано. Перевір екран перед наступною дією.";
         }
-        if(!new[]{"type_text","shortcut","key","mouse","click"}.Contains(step.Type))throw new InvalidOperationException("Unsupported native action");
+        if(!new[]{"type_text","shortcut","key","mouse","click","scroll"}.Contains(step.Type))throw new InvalidOperationException("Unsupported native action");
         if(!External(target))throw new InvalidOperationException("Спочатку активуй програму, якою потрібно керувати.");
         SetForegroundWindow(target);await Task.Delay(150,ct);
         if(GetForegroundWindow()!=target)throw new InvalidOperationException("Windows не дозволила активувати цільове вікно. Відкрий його й повтори команду голосом.");
@@ -80,6 +87,7 @@ public static class Native {
             }
             case "mouse":mouse_event(1,int.Parse(step.Value),int.Parse(step.Extra),0,UIntPtr.Zero);break;
             case "click":mouse_event(step.Value=="left"?2u:8u,0,0,0,UIntPtr.Zero);mouse_event(step.Value=="left"?4u:16u,0,0,0,UIntPtr.Zero);break;
+            case "scroll":mouse_event(0x0800,0,0,unchecked((uint)(int.Parse(step.Value)*120)),UIntPtr.Zero);break;
         }
         return "Введення надіслано цільовому вікну.";
     }
@@ -88,7 +96,36 @@ public static class Native {
         var root=AutomationElement.FromHandle(target);var walker=TreeWalker.ControlViewWalker;var queue=new Queue<AutomationElement>();queue.Enqueue(root);int count=0;
         while(queue.Count>0&&count++<500){var node=queue.Dequeue();yield return node;var child=walker.GetFirstChild(node);int siblings=0;while(child!=null&&siblings++<100){queue.Enqueue(child);child=walker.GetNextSibling(child);}}
     }
-    public static string ScreenText(IntPtr target){try{return string.Join("\n",Elements(target).Select(e=>e.Current.Name).Where(n=>!string.IsNullOrWhiteSpace(n)).Distinct().Take(180));}catch(Exception e){return "Screen text unavailable: "+e.Message;}}
+    static string ElementId(AutomationElement element)=>"#"+string.Join("-",element.GetRuntimeId());
+    static AutomationElement Match(IntPtr target,string label){
+        var matches=Elements(target).Where(e=>!e.Current.IsOffscreen&&(label.StartsWith('#')?ElementId(e)==label:e.Current.Name.Equals(label,StringComparison.OrdinalIgnoreCase))).Take(3).ToArray();
+        if(matches.Length==0&&!label.StartsWith('#'))matches=Elements(target).Where(e=>!e.Current.IsOffscreen&&e.Current.Name.Contains(label,StringComparison.OrdinalIgnoreCase)).Take(3).ToArray();
+        if(matches.Length!=1)throw new InvalidOperationException(matches.Length==0?"Видимий елемент не знайдено.":"Знайдено кілька елементів. Уточни назву або ID.");
+        return matches[0];
+    }
+    public static void InvokeText(IntPtr target,string label){
+        var element=Match(target,label);
+        if(!element.Current.IsEnabled)throw new InvalidOperationException("Елемент вимкнений.");
+        if(element.TryGetCurrentPattern(InvokePattern.Pattern,out var invoke))((InvokePattern)invoke).Invoke();
+        else if(element.TryGetCurrentPattern(SelectionItemPattern.Pattern,out var select))((SelectionItemPattern)select).Select();
+        else if(element.TryGetCurrentPattern(TogglePattern.Pattern,out var toggle))((TogglePattern)toggle).Toggle();
+        else throw new InvalidOperationException("Цей елемент не підтримує безпечне натискання через Windows.");
+    }
+    public static string ScreenText(IntPtr target){
+        try{
+            var elements=Elements(target).Where(e=>!e.Current.IsOffscreen&&!e.Current.IsPassword).ToArray();
+            var names=string.Join("\n",elements.Where(e=>!string.IsNullOrWhiteSpace(e.Current.Name)).Take(180).Select(e=>ElementId(e)+" | "+e.Current.ControlType.ProgrammaticName+" | "+e.Current.Name));
+            var document=elements.FirstOrDefault(e=>e.Current.ControlType==ControlType.Document&&e.TryGetCurrentPattern(TextPattern.Pattern,out _));
+            if(document!=null&&document.TryGetCurrentPattern(TextPattern.Pattern,out var pattern))names+="\nDOCUMENT TEXT:\n"+((TextPattern)pattern).DocumentRange.GetText(12000);
+            return names;
+        }catch(Exception e){return "Screen text unavailable: "+e.Message;}
+    }
+    public static string ApplicationName(IntPtr target){try{GetWindowThreadProcessId(target,out var pid);return Process.GetProcessById((int)pid).ProcessName;}catch{return "";}}
+    public record WindowPosition(long Handle,int Process,int X,int Y,int Width,int Height);
+    public static List<WindowPosition> CaptureSession(){
+        var windows=new List<WindowPosition>();EnumWindows((handle,_)=>{if(External(handle)&&IsWindowVisible(handle)&&GetWindowRect(handle,out var rect)&&rect.Right>rect.Left&&rect.Bottom>rect.Top){GetWindowThreadProcessId(handle,out var pid);windows.Add(new(handle.ToInt64(),(int)pid,rect.Left,rect.Top,rect.Right-rect.Left,rect.Bottom-rect.Top));}return true;},IntPtr.Zero);return windows;
+    }
+    public static string RestoreSession(List<WindowPosition> windows){int count=0;foreach(var w in windows){var handle=new IntPtr(w.Handle);GetWindowThreadProcessId(handle,out var pid);if(!External(handle)||pid!=w.Process)continue;if(MoveWindow(handle,w.X,w.Y,w.Width,w.Height,true))count++;}return $"Відновлено розташування {count} наявних вікон.";}
     public static string Screenshot(IntPtr target){
         if(!External(target)||!GetWindowRect(target,out var r))throw new InvalidOperationException("Немає активного вікна для знімка.");
         var bounds=Drawing.Rectangle.Intersect(new Drawing.Rectangle(r.Left,r.Top,r.Right-r.Left,r.Bottom-r.Top),Forms.SystemInformation.VirtualScreen);
@@ -97,9 +134,20 @@ public static class Native {
         var scale=Math.Min(1,1280.0/source.Width);using var resized=new Drawing.Bitmap(source,new Drawing.Size((int)(source.Width*scale),(int)(source.Height*scale)));using var stream=new MemoryStream();resized.Save(stream,Drawing.Imaging.ImageFormat.Jpeg);return Convert.ToBase64String(stream.ToArray());
     }
     public static void Highlight(IntPtr target,string label){
-        var matches=Elements(target).Where(e=>e.Current.Name.Contains(label,StringComparison.OrdinalIgnoreCase)&&!e.Current.IsOffscreen).Take(3).ToArray();
-        if(matches.Length!=1)throw new InvalidOperationException(matches.Length==0?"Видимий текст не знайдено. Уточни назву.":"Є кілька збігів. Уточни текст.");
-        var box=matches[0].Current.BoundingRectangle;if(box.IsEmpty||box.Width<1)throw new InvalidOperationException("Елемент без видимих меж.");
+        Rect box;
+        try{box=Match(target,label).Current.BoundingRectangle;}
+        catch(InvalidOperationException){
+            System.Windows.Automation.Text.TextPatternRange? found=null;
+            foreach(var document in Elements(target).Where(e=>!e.Current.IsPassword&&e.Current.ControlType==ControlType.Document)){
+                if(!document.TryGetCurrentPattern(TextPattern.Pattern,out var pattern))continue;
+                var range=((TextPattern)pattern).DocumentRange.FindText(label,false,true);if(range!=null){if(found!=null)throw new InvalidOperationException("Є кілька збігів у документі.");found=range;}
+            }
+            if(found==null)throw new InvalidOperationException("Текст не знайдено в доступному документі.");
+            found.ScrollIntoView(true);var rectangles=found.GetBoundingRectangles();
+            if(rectangles.Length<1)throw new InvalidOperationException("Текст не став видимим. Прокрути документ.");
+            box=rectangles[0];
+        }
+        if(box.IsEmpty||box.Width<1)throw new InvalidOperationException("Елемент без видимих меж.");
         var virtualScreen=Forms.SystemInformation.VirtualScreen;
         var window=new Window{WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,Topmost=true,ShowInTaskbar=false,ShowActivated=false};
         window.SourceInitialized+=(_,_)=>{var handle=new WindowInteropHelper(window).Handle;SetWindowLong(handle,-20,GetWindowLong(handle,-20)|0x20|0x08000000);};
