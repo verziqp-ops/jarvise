@@ -42,6 +42,7 @@ public record VoiceProfile {
     public int Speaker { get; set; } = 0;
 }
 public record Settings {
+    public string ModelDirectory {get;set;} = "";
     public string Language { get; set; } = "uk";
     public string SpeechLanguage { get; set; } = "uk";
     public string ReplyLanguage { get; set; } = "uk";

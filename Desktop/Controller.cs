@@ -21,7 +21,7 @@ public sealed class Controller {
     readonly List<CancellationTokenSource> timers=[];string[] systemVoices=[];UpdateInfo? update;
     public Controller(App application){
         app=application;
-        downloads=new(Path.Combine(store.Root,"models"),(name,value)=>OnUi(()=>{progressName=name;progress=value;Publish();ShowPanel();}));
+        downloads=new(store.Settings.ModelDirectory.Length>0?store.Settings.ModelDirectory:store.DefaultModelsRoot,(name,value)=>OnUi(()=>{progressName=name;progress=value;Publish();ShowPanel();}));
         voice.Event=(name,value)=>OnUi(()=>{switch(name){case "level":level=Convert.ToDouble(value);main?.SendLevel(level);panel?.SendLevel(level);return;case "listening":status="listening";ShowPanel();break;case "partial":transcript=value?.ToString()??"";break;case "error":Error(value?.ToString()??"Microphone error");break;case "idle":status="idle";transcript="";break;}Publish();});
         voice.Command=text=>OnUi(()=>_ = Submit(text));voice.Busy=()=>busy&&approval==null;
     }
@@ -42,7 +42,7 @@ public sealed class Controller {
         if(store.Settings.Avatar)await ShowCompanion();
         Publish();
     }
-    object State()=>new{settings=store.Settings,chat=store.Chat,log=store.Log,notes=store.Notes,busy,mic=voice.Enabled,status,transcript,level,progress,progressName,pending=approval==null?null:new{id=approvalId,title=approvalTitle,detail=approvalDetail,mode=approvalMode},systemVoices,hasKey=store.Key.Length>0,version="2.1.1",lastTask,recording=recorder.Active,canUndo=undo!=null,voiceSource=VoiceSource(),modelReady=File.Exists(store.Settings.LocalModel),voiceReady=VoiceReady(),monitors=Forms.Screen.AllScreens.Select((s,i)=>$"{i+1} · {s.Bounds.Width}×{s.Bounds.Height}").ToArray()};
+    object State()=>new{settings=store.Settings,chat=store.Chat,log=store.Log,notes=store.Notes,busy,mic=voice.Enabled,status,transcript,level,progress,progressName,pending=approval==null?null:new{id=approvalId,title=approvalTitle,detail=approvalDetail,mode=approvalMode},systemVoices,hasKey=store.Key.Length>0,version="2.1.2",modelsPath=downloads.Root,modelsFreeBytes=ModelStorage.FreeBytes(downloads.Root),lastTask,recording=recorder.Active,canUndo=undo!=null,voiceSource=VoiceSource(),modelReady=File.Exists(store.Settings.LocalModel),voiceReady=VoiceReady(),monitors=Forms.Screen.AllScreens.Select((s,i)=>$"{i+1} · {s.Bounds.Width}×{s.Bounds.Height}").ToArray()};
     public void Publish(){if(panel!=null)PositionPanel();var state=State();main?.Send(state);panel?.Send(state);companion?.Send(state);}
     void PositionPanel(){
         var s=store.Settings;var monitors=Forms.Screen.AllScreens;var work=monitors[Math.Clamp(s.Monitor,0,monitors.Length-1)].WorkingArea;
@@ -74,6 +74,7 @@ public sealed class Controller {
     }
     async Task SaveSettings(Settings settings){
         if(busy)throw new InvalidOperationException("Зачекай завершення задачі або натисни Стоп.");
+        settings.ModelDirectory=store.Settings.ModelDirectory;
         ValidateSettings(settings);var previous=store.Settings;
         try{RegisterKeys(settings);}catch{RegisterKeys(previous);throw;}
         if(previous.SpeechLanguage!=settings.SpeechLanguage||previous.WakeWord!=settings.WakeWord)await voice.Stop();
@@ -105,11 +106,12 @@ public sealed class Controller {
             case "minimize":sender.WindowState=WindowState.Minimized;return true;
             case "maximize":sender.WindowState=sender.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;return true;
             case "drag":if(System.Windows.Input.Mouse.LeftButton==System.Windows.Input.MouseButtonState.Pressed)sender.DragMove();return true;
+            case "chooseModelsFolder":return await ChooseModelsFolder();
             case "download":await Download(Str("kind"));return true;
-            case "testAI":{await StartJob(async ct=>{var p=await LocalModel.Ask(store.Settings,store.Key,"Reply with an empty actions array and a short greeting.",[],"",false,null,downloads,Status,ct);store.Record("AI connection",p.Reply,true);});return true;}
-            case "previewVoice":await StartJob(async ct=>{if(store.Settings.VoiceEngine=="piper")await downloads.Piper(store.Settings.ReplyLanguage,ct);await voice.Say(store.Settings.ReplyLanguage switch{"en"=>"I'm here. What can I help you with?","ru"=>"Я здесь. Чем могу помочь?",_=>"Я тут. Чим можу допомогти?"},store.Settings,downloads.Root,ct);});return true;
+            case "testAI":{if(store.Settings.Mode=="local"&&!File.Exists(store.Settings.LocalModel)&&!await EnsureModelFolder())return false;await StartJob(async ct=>{var p=await LocalModel.Ask(store.Settings,store.Key,"Reply with an empty actions array and a short greeting.",[],"",false,null,downloads,Status,ct);store.Record("AI connection",p.Reply,true);});return true;}
+            case "previewVoice":if(store.Settings.VoiceEngine=="piper"&&!await EnsureModelFolder())return false;await StartJob(async ct=>{if(store.Settings.VoiceEngine=="piper")await downloads.Piper(store.Settings.ReplyLanguage,ct);await voice.Say(store.Settings.ReplyLanguage switch{"en"=>"I'm here. What can I help you with?","ru"=>"Я здесь. Чем могу помочь?",_=>"Я тут. Чим можу допомогти?"},store.Settings,downloads.Root,ct);});return true;
             case "importVoice":return ImportVoice();
-            case "importVoiceModel":return ImportVoiceModel();
+            case "importVoiceModel":return await ImportVoiceModel();
             case "importAvatar":{
                 var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Companion image|*.png;*.jpg;*.jpeg;*.gif;*.webp"};if(dialog.ShowDialog(main)!=true)return false;
                 if(new FileInfo(dialog.FileName).Length>10*1024*1024)throw new InvalidOperationException("Максимальний розмір аватара — 10 МБ.");
@@ -125,8 +127,13 @@ public sealed class Controller {
             case "playClip":{var clip=store.Settings.Voices.FirstOrDefault(v=>v.Id==Str("id"))??throw new InvalidOperationException("Clip not found");await StartJob(ct=>Voice.Play(clip.Clip,store.Settings.Volume,ct));return true;}
             case "clearChat":if(busy)throw new InvalidOperationException("Зачекай завершення задачі.");store.Chat.Clear();store.Write("chat.json",store.Chat);Publish();return true;
             case "checkUpdates":update=await Updates.Check(store.Settings.UpdateRepository,CancellationToken.None);return update;
-            case "downloadUpdate":if(update==null)throw new InvalidOperationException("Спочатку перевір оновлення.");await StartJob(async ct=>{var folder=Path.Combine(store.Root,"updates");var file=Path.Combine(folder,"Jarvis-"+update.Version+".zip");await downloads.FileAsync(update.Url,file,ct,update.Hash);Native.Open(folder);});return true;
-            case "export":{var dialog=new Microsoft.Win32.SaveFileDialog{FileName="Jarvis-settings.json",Filter="JSON|*.json"};if(dialog.ShowDialog(main)==true){var exported=store.Settings with{LocalModel="",LlamaPath="",VisionModel="",VisionProjector="",Avatar=false,Voices=store.Settings.Voices.Select(v=>v with{Clip="",ModelPath=""}).ToList()};File.WriteAllText(dialog.FileName,Json.Encode(exported));}return true;}
+            case "downloadUpdate":{
+                if(update==null)throw new InvalidOperationException("Спочатку перевір оновлення.");
+                var dialog=new Microsoft.Win32.SaveFileDialog{FileName="Jarvis-"+update.Version+".zip",Filter="ZIP|*.zip",InitialDirectory=Directory.Exists(downloads.Root)?downloads.Root:Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
+                if(dialog.ShowDialog(main)!=true)return false;
+                await StartJob(async ct=>{await downloads.FileAsync(update.Url,dialog.FileName,ct,update.Hash);Native.Open(Path.GetDirectoryName(dialog.FileName)!);});return true;
+            }
+            case "export":{var dialog=new Microsoft.Win32.SaveFileDialog{FileName="Jarvis-settings.json",Filter="JSON|*.json"};if(dialog.ShowDialog(main)==true){var exported=store.Settings with{ModelDirectory="",LocalModel="",LlamaPath="",VisionModel="",VisionProjector="",Avatar=false,Voices=store.Settings.Voices.Select(v=>v with{Clip="",ModelPath=""}).ToList()};File.WriteAllText(dialog.FileName,Json.Encode(exported));}return true;}
             case "import":{var dialog=new Microsoft.Win32.OpenFileDialog{Filter="JSON|*.json"};if(dialog.ShowDialog(main)==true){if(new FileInfo(dialog.FileName).Length>2_000_000)throw new InvalidOperationException("Settings file is too large");await SaveSettings(Json.Decode<Settings>(File.ReadAllText(dialog.FileName)));}return true;}
             default:throw new InvalidOperationException("Unknown request");
         }
@@ -138,17 +145,46 @@ public sealed class Controller {
         File.Copy(dialog.FileName,clip.Clip);store.Settings.Voices.Add(clip);store.Save(store.Settings);Publish();return clip;
     }
     async Task Listen(bool arm=true){
-        try{if(!voice.Enabled){if(busy)throw new InvalidOperationException("Зачекай завершення задачі.");await StartJob(async ct=>{var path=await downloads.Speech(store.Settings.SpeechLanguage,ct);Status("Готую мікрофон…");await voice.Start(path,store.Settings.WakeWord);});}if(arm)voice.Arm();ShowPanel();Publish();}
+        try{if(!voice.Enabled){if(busy)throw new InvalidOperationException("Зачекай завершення задачі.");if(!await EnsureModelFolder())return;await StartJob(async ct=>{var path=await downloads.Speech(store.Settings.SpeechLanguage,ct);Status("Готую мікрофон…");await voice.Start(path,store.Settings.WakeWord);});}if(arm)voice.Arm();ShowPanel();Publish();}
         catch(Exception e){Error(e.Message);}
     }
-    async Task Download(string kind)=>await StartJob(async ct=>{
+    async Task Download(string kind){if(!await EnsureModelFolder())return;await StartJob(async ct=>{
         switch(kind){case "text":store.Settings.LlamaPath=await downloads.Llama(ct);store.Settings.LocalModel=await downloads.Text(ct);break;
         case "speech":await downloads.Speech(store.Settings.SpeechLanguage,ct);break;
         case "voice":await downloads.Piper(store.Settings.ReplyLanguage,ct);break;
         case "vision":store.Settings.LlamaPath=await downloads.Llama(ct);var v=await downloads.Vision(ct);store.Settings.VisionModel=v.Model;store.Settings.VisionProjector=v.Projector;break;
         default:throw new InvalidOperationException("Unknown model");}
         store.Save(store.Settings);
-    });
+    });}
+    bool choosingFolder;
+    async Task<bool> EnsureModelFolder()=>store.Settings.ModelDirectory.Length>0||await ChooseModelsFolder();
+    async Task<bool> ChooseModelsFolder(){
+        if(busy)throw new InvalidOperationException("Спочатку зупини поточне завантаження або задачу.");
+        if(choosingFolder)return false;
+        choosingFolder=true;
+        try{
+            var dialog=new Forms.FolderBrowserDialog{UseDescriptionForTitle=true,Description="Обери диск або папку для моделей. Усередині створю папку Jarvis Models і перенесу наявні моделі після перевірки.",ShowNewFolderButton=true};
+            var preferred=DriveInfo.GetDrives().Where(d=>d.IsReady&&d.DriveType==DriveType.Fixed).OrderBy(d=>string.Equals(d.RootDirectory.FullName,Path.GetPathRoot(store.Root),StringComparison.OrdinalIgnoreCase)).ThenByDescending(d=>d.AvailableFreeSpace).FirstOrDefault();
+            dialog.SelectedPath=store.Settings.ModelDirectory.Length>0?store.Settings.ModelDirectory:preferred?.RootDirectory.FullName??downloads.Root;
+            if(dialog.ShowDialog()!=Forms.DialogResult.OK)return false;
+            var selected=Path.GetFullPath(dialog.SelectedPath);
+            var destination=Path.GetFileName(Path.TrimEndingDirectorySeparator(selected)).Equals("Jarvis Models",StringComparison.OrdinalIgnoreCase)?selected:Path.Combine(selected,"Jarvis Models");
+            await voice.Stop();var source=downloads.Root;int retained=0;
+            await StartJob(async ct=>{
+                retained=await ModelStorage.Relocate(source,destination,(name,value)=>OnUi(()=>{progressName=name;progress=value;Publish();}),()=>{
+                    var settings=Json.Decode<Settings>(Json.Encode(store.Settings));settings.ModelDirectory=destination;
+                    settings.LocalModel=ModelStorage.Remap(settings.LocalModel,source,destination);
+                    settings.LlamaPath=ModelStorage.Remap(settings.LlamaPath,source,destination);
+                    settings.VisionModel=ModelStorage.Remap(settings.VisionModel,source,destination);
+                    settings.VisionProjector=ModelStorage.Remap(settings.VisionProjector,source,destination);
+                    foreach(var profile in settings.Voices)profile.ModelPath=ModelStorage.Remap(profile.ModelPath,source,destination);
+                    store.Save(settings);downloads.SetRoot(destination);
+                },ct);
+                store.Record("Папка моделей",destination+(retained>0?$" · Не вдалося прибрати {retained} старих копій. Їх збережено.":" · Моделі перенесено й перевірено."),true);
+            });
+            return true;
+        }finally{choosingFolder=false;}
+    }
     async Task StartJob(Func<CancellationToken,Task> action){
         if(busy)throw new InvalidOperationException("Уже виконую задачу. Натисни Стоп, щоб перервати.");
         busy=true;status="working";job=new();ShowPanel();Publish();
@@ -211,6 +247,7 @@ public sealed class Controller {
         if(norm is "стоп" or "stop" or "скасувати" or "cancel" or "отмена"){Stop();return;}
         if(approval!=null&&(norm is "підтверджую" or "подтверждаю" or "confirm")){if(approvalMode=="voice")approval.TrySetResult(true);return;}
         if(busy){return;}
+        if(store.Settings.Mode=="local"&&Planner.Basic(text,store.Settings)==null&&!File.Exists(store.Settings.LocalModel)&&!await EnsureModelFolder())return;
         var history=store.Chat.ToArray();store.Message("user",text);
         try{await StartJob(async ct=>{
             string context=store.Settings.Screen?await Task.Run(()=>Native.ScreenText(target),ct):"";
@@ -231,6 +268,7 @@ public sealed class Controller {
         });}catch(OperationCanceledException){store.Message("assistant","Задачу зупинено.");}catch(Exception e){store.Message("assistant",e.Message);Error(e.Message);}finally{Publish();}
     }
     async Task<Plan> Draft(string text){
+        if(store.Settings.Mode=="local"&&!File.Exists(store.Settings.LocalModel)&&!await EnsureModelFolder())throw new OperationCanceledException("Вибір папки скасовано.");
         Plan? plan=null;await StartJob(async ct=>{plan=await LocalModel.Ask(store.Settings,store.Key,text,[],"",true,null,downloads,Status,ct);});return plan!;
     }
     async Task RunScenario(string id){
@@ -250,11 +288,12 @@ public sealed class Controller {
         var (_,name)=Downloads.VoiceModel(cfg.ReplyLanguage,cfg.Voice!="jarvis");
         return "Piper · "+name+(cfg.ReplyLanguage=="uk"?cfg.Voice switch{"jarvis"=>" · Mykyta","anime"=>" · Tetiana",_=>" · Lada"}:"");
     }
-    VoiceProfile? ImportVoiceModel(){
+    async Task<VoiceProfile?> ImportVoiceModel(){
+        if(!await EnsureModelFolder())return null;
         var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Piper ONNX|*.onnx"};if(dialog.ShowDialog(main)!=true)return null;
         var config=dialog.FileName+".json";if(!File.Exists(config))throw new InvalidOperationException("Поклади .onnx.json поруч із .onnx моделлю.");
         using var doc=JsonDocument.Parse(File.ReadAllText(config));var language=doc.RootElement.GetProperty("language").GetProperty("code").GetString()??"uk";
-        var folder=Path.Combine(store.Root,"custom-voices",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);var path=Path.Combine(folder,"voice.onnx");File.Copy(dialog.FileName,path);File.Copy(config,path+".json");
+        var folder=Path.Combine(downloads.Root,"custom-voices",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);var path=Path.Combine(folder,"voice.onnx");File.Copy(dialog.FileName,path);File.Copy(config,path+".json");
         var profile=new VoiceProfile{Name=Path.GetFileNameWithoutExtension(dialog.FileName),Language=language.Split('_')[0],ModelPath=path};
         store.Settings.Voices.Add(profile);store.Settings.VoiceEngine="custom";store.Settings.CustomVoice=profile.Id;store.Save(store.Settings);Publish();return profile;
     }

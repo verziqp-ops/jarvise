@@ -57,11 +57,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = '2.1.1'
+          $version = '2.1.2'
           $zip = "Jarvis-Assistant-$version-Windows-x64.zip"
           Compress-Archive -Path artifacts/Jarvis/* -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          @{version=$version; url="https://github.com/${{ github.repository }}/releases/download/v$version/$zip"; hash=$hash; notes='Development build: fixed model downloads, explicit voice engines, compact panel, task retry and screen tools. See README for remaining limitations.'} | ConvertTo-Json | Set-Content update.json -Encoding utf8
+          @{version=$version; url="https://github.com/${{ github.repository }}/releases/download/v$version/$zip"; hash=$hash; notes='Development build: model drive selection, verified cache migration, portable launcher, disk-space checks, voice selection and compact panel. See README for remaining limitations.'} | ConvertTo-Json | Set-Content update.json -Encoding utf8
           gh release view "v$version" --repo "${{ github.repository }}" 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create "v$version" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Jarvis Assistant $version" --notes "Development build for Windows 11 x64. Extract the entire ZIP and run Jarvis.exe. Includes the inference engine. Models download on demand. Voice cloning and unrestricted autonomous gameplay are not included."

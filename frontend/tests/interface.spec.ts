@@ -26,6 +26,13 @@ test('settings, voice engine, languages and scenario editor persist in preview',
  await expect(page.getByRole('button',{name:'My commands · Home'})).toBeVisible();
  expect(errors).toEqual([]);
 });
+test('AI settings exposes model location and drive selection',async({page})=>{
+ await page.goto('/');
+ await page.getByRole('button',{name:'ШІ та екран',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Папка моделей',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Обрати диск і перенести моделі',exact:true})).toBeVisible();
+ await expect(page.getByText(/Моделі можна зберігати на D:/)).toBeVisible();
+});
 test('main task layout and compact panel states have no page overflow',async({browser})=>{
  const state={settings:defaults,chat:[],log:[],notes:[],busy:false,mic:true,status:'idle',transcript:'',level:.7,progress:0,progressName:'',pending:null,systemVoices:[],hasKey:false,version:'2.1.0',modelReady:true,voiceReady:true,monitors:['1'],voiceSource:'Piper · Tetiana',recording:false,canUndo:false,lastTask:{title:'Я вдома',time:new Date().toISOString(),status:'failed',steps:[{action:{type:'open_app',value:'Discord'},result:'Discord відкрито',status:'success'},{action:{type:'search',value:'Плейлист'},result:'Плейлист не знайдено',status:'failed'}]}};
  const context=await browser.newContext({viewport:{width:1040,height:820}});

@@ -6,6 +6,7 @@ namespace Jarvis.Core;
 
 public sealed class Downloads(string root,Action<string,double> progress) {
     public string Root => root;
+    public void SetRoot(string path)=>root=Path.GetFullPath(path);
     public static HttpClient Client() { var c=new HttpClient(){Timeout=TimeSpan.FromMinutes(30)};c.DefaultRequestHeaders.UserAgent.ParseAdd("Jarvis-Assistant/2.0");return c; }
     public async Task FileAsync(string url,string path,CancellationToken ct,string? sha256=null) {
         if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme!="https") throw new InvalidDataException("HTTPS download required");
@@ -15,6 +16,7 @@ public sealed class Downloads(string root,Action<string,double> progress) {
             using var client=Client(); using var res=await client.GetAsync(uri,HttpCompletionOption.ResponseHeadersRead,ct);if(!res.IsSuccessStatusCode) throw new HttpRequestException($"Завантаження {Path.GetFileName(path)}: HTTP {(int)res.StatusCode} · {uri.Host}. Перевір інтернет або онови програму.", null, res.StatusCode);
             if(res.RequestMessage?.RequestUri?.Scheme!="https") throw new InvalidDataException("Unsafe redirect");
             var total=res.Content.Headers.ContentLength;
+            if(total is >0)ModelStorage.RequireSpace(Path.GetDirectoryName(path)!,checked(total.Value+32*1024*1024));
             await using(var src=await res.Content.ReadAsStreamAsync(ct)) await using(var dst=System.IO.File.Create(temp)) {
                 var buffer=new byte[262144];long count=0;var last=DateTime.MinValue;int read;
                 while((read=await src.ReadAsync(buffer,ct))>0) {await dst.WriteAsync(buffer.AsMemory(0,read),ct);count+=read;if((DateTime.UtcNow-last).TotalMilliseconds>200){progress(Path.GetFileName(path),total>0?(double)count/total.Value:0);last=DateTime.UtcNow;}}
@@ -32,7 +34,10 @@ public sealed class Downloads(string root,Action<string,double> progress) {
         try{
             var zip=Path.Combine(staging,"data.zip");await FileAsync(url,zip,ct,sha256);
             var output=Path.Combine(staging,"files");Directory.CreateDirectory(output);
-            using(var archive=ZipFile.OpenRead(zip))foreach(var entry in archive.Entries){ct.ThrowIfCancellationRequested();var path=Path.GetFullPath(Path.Combine(output,entry.FullName));if(!path.StartsWith(output+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Invalid ZIP entry");if(entry.Name.Length==0){Directory.CreateDirectory(path);continue;}Directory.CreateDirectory(Path.GetDirectoryName(path)!);entry.ExtractToFile(path);}
+            using(var archive=ZipFile.OpenRead(zip)){
+                ModelStorage.RequireSpace(output,checked(archive.Entries.Sum(e=>e.Length)+32*1024*1024));
+                foreach(var entry in archive.Entries){ct.ThrowIfCancellationRequested();var path=Path.GetFullPath(Path.Combine(output,entry.FullName));if(!path.StartsWith(output+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Invalid ZIP entry");if(entry.Name.Length==0){Directory.CreateDirectory(path);continue;}Directory.CreateDirectory(Path.GetDirectoryName(path)!);entry.ExtractToFile(path);}
+            }
             var match=Directory.GetFiles(output,required,SearchOption.AllDirectories).FirstOrDefault()??throw new InvalidDataException("Missing "+required);
             var relative=Path.GetRelativePath(output,match);if(Directory.Exists(target)) Directory.Delete(target,true);Directory.Move(output,target);return Path.Combine(target,relative);
         }finally{Directory.Delete(staging,true);}
@@ -92,6 +97,6 @@ public static class Updates {
         if(response.StatusCode==System.Net.HttpStatusCode.NotFound)return null;
         response.EnsureSuccessStatusCode();var result=Json.Decode<UpdateInfo>(await response.Content.ReadAsStringAsync(ct));
         if(!Version.TryParse(result.Version,out var version)||!System.Text.RegularExpressions.Regex.IsMatch(result.Hash,@"^[a-fA-F0-9]{64}$")||!Uri.TryCreate(result.Url,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.Host!="github.com"||!uri.AbsolutePath.StartsWith("/"+repository+"/releases/download/",StringComparison.Ordinal))throw new InvalidDataException("Invalid update manifest");
-        return version>new Version(2,1,1)?result:null;
+        return version>new Version(2,1,2)?result:null;
     }
 }

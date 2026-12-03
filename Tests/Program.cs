@@ -27,6 +27,37 @@ Reject(()=>Rules.Endpoint(new(){Mode="cloud",Endpoint="http://example.org/v1"}))
 Reject(()=>Rules.Endpoint(new(){Mode="local",Endpoint="http://example.org/v1"}));
 Check(Rules.Endpoint(new(){Mode="local",Endpoint="http://127.0.0.1:1234/v1"}).IsLoopback);
 Reject(()=>Rules.Validate(new Plan{Actions=Enumerable.Range(0,13).Select(_=>new Step()).ToList()}));
+var migrationRoot=Path.Combine(Path.GetTempPath(),"jarvis-storage-test-"+Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(migrationRoot);
+try{
+    string Folder(string name){var path=Path.Combine(migrationRoot,name);Directory.CreateDirectory(path);return path;}
+    var source=Folder("source");var destination=Path.Combine(migrationRoot,"destination");Directory.CreateDirectory(Path.Combine(source,"text"));
+    var model=Path.Combine(source,"text","model.gguf");await File.WriteAllTextAsync(model,"GGUF-test-model");
+    bool committed=false;
+    var retained=await ModelStorage.Relocate(source,destination,(_,_)=>{},()=>{
+        Check(File.Exists(model));Check(File.Exists(Path.Combine(destination,"text","model.gguf")));committed=true;
+    },CancellationToken.None);
+    Check(committed&&retained==0&&!File.Exists(model));
+    Check(await File.ReadAllTextAsync(Path.Combine(destination,"text","model.gguf"))=="GGUF-test-model");
+    Check(ModelStorage.Remap(model,source,destination)==Path.Combine(destination,"text","model.gguf"));
+    var outside=Path.Combine(migrationRoot,"source-other","x.gguf");Check(ModelStorage.Remap(outside,source,destination)==outside);
+    Reject(()=>ModelStorage.Relocate(source,Path.Combine(source,"nested"),(_,_)=>{},()=>{},CancellationToken.None).GetAwaiter().GetResult());
+    var conflictSource=Folder("conflict-source");var conflictTarget=Folder("conflict-target");
+    await File.WriteAllTextAsync(Path.Combine(conflictSource,"model"),"source");
+    await File.WriteAllTextAsync(Path.Combine(conflictTarget,"model"),"different");
+    Reject(()=>ModelStorage.Relocate(conflictSource,conflictTarget,(_,_)=>{},()=>throw new Exception("Should not commit"),CancellationToken.None).GetAwaiter().GetResult());
+    Check(await File.ReadAllTextAsync(Path.Combine(conflictSource,"model"))=="source");
+    Check(await File.ReadAllTextAsync(Path.Combine(conflictTarget,"model"))=="different");
+    var failSource=Folder("commit-fail");await File.WriteAllTextAsync(Path.Combine(failSource,"model"),"keep");
+    try{await ModelStorage.Relocate(failSource,Path.Combine(migrationRoot,"fail-target"),(_,_)=>{},()=>throw new IOException("Simulated settings write failure"),CancellationToken.None);throw new Exception("Expected commit failure");}catch(IOException){Check(File.Exists(Path.Combine(failSource,"model")));}
+    using var cancelled=new CancellationTokenSource();cancelled.Cancel();
+    try{await ModelStorage.Relocate(failSource,Path.Combine(migrationRoot,"cancel-target"),(_,_)=>{},()=>throw new Exception("Should not commit"),cancelled.Token);throw new Exception("Expected cancellation");}catch(OperationCanceledException){Check(File.Exists(Path.Combine(failSource,"model")));}
+    var sameSource=Folder("same-source");var sameTarget=Folder("same-target");
+    await File.WriteAllTextAsync(Path.Combine(sameSource,"model"),"same");await File.WriteAllTextAsync(Path.Combine(sameTarget,"model"),"same");
+    await ModelStorage.Relocate(sameSource,sameTarget,(_,_)=>{},()=>{},CancellationToken.None);
+    Check(!File.Exists(Path.Combine(sameSource,"model"))&&File.Exists(Path.Combine(sameTarget,"model")));
+}
+finally{Directory.Delete(migrationRoot,true);}
 Console.WriteLine($"Passed {count} core behavior and validation checks.");
 if(Environment.GetEnvironmentVariable("JARVIS_TEST_ENDPOINT") is {} endpoint){
     var local=new Settings{Mode="local",Endpoint=endpoint,Model="qwen",ReplyLanguage="uk"};

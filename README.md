@@ -1,4 +1,4 @@
-# Jarvis Assistant 2.1.1
+# Jarvis Assistant 2.1.2
 
 Windows 11 x64 desktop assistant. React + TypeScript interface, C#/.NET 8 Windows host, Edge WebView2. No Python installation required.
 
@@ -61,3 +61,15 @@ Ukrainian speaker map is Lada=0, Mykyta=1, Tetiana=2. Jarvis uses Mykyta, the ge
 Kokoro and other expressive models were researched but are not integrated or advertised as Ukrainian anime voices. External ONNX model import supports Piper-compatible models only. No sexual voice effects or erotic persona content is generated.
 
 The voice pitch slider applies a small pitch-shift to Piper playback in addition to profile speed/speaker selection. It is not a replacement for a trained expressive voice model.
+
+## Low disk space on C: (2.1.2)
+
+Save and extract the release ZIP on D:, E: or another drive. To keep new settings/history/WebView cache beside the app as well, close the old tray app and launch **Portable-Jarvis.cmd**. The launcher sets JARVIS_DATA_DIR only for the new process, to the app folder's `Jarvis Data` directory. It imports existing small settings/history files from the old user profile on first use. Existing audio-clip paths remain valid; images can be reselected.
+
+Open **AI & screen → Model folder → Choose drive & move models**. Select a drive or parent folder; the app creates a dedicated `Jarvis Models` subfolder. Before the first model download the same folder picker appears automatically. Text, vision, microphone and Piper downloads (including unpacking work files) use this folder. The text model needs about 1.1 GB; allow around 2 GB for text plus voices and working space. Vision needs more.
+
+Existing managed model files are copied, SHA256 verified, and settings committed before removing unchanged old copies. Cancellation, conflicting destination files or a settings-save error preserve the old source files. Cleanup failures are recorded rather than deleting unrelated data. This move is bounded to the selected managed models tree; it does not remove Windows files or the old browser cache.
+
+Normal Jarvis.exe startup still keeps small settings and WebView cache in %LOCALAPPDATA%\Jarvis Desktop; the portable launcher keeps new data on the drive where it was extracted. Both modes use the chosen model directory. Do not run both modes at the same time; exit Jarvis in the tray before switching.
+
+Cloud mode avoids the local language-model download but needs a compatible provider API key and quota. ChatGPT Plus is separate from provider API billing. Without another drive, available cloud access or enough free disk space, a local model cannot be installed.
