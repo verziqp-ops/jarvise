@@ -55,7 +55,7 @@ $('wake').onclick=async()=>{
  let cmd=hit?text.slice(hit[0].length):text
  if(!cmd){armed=Date.now()+7000;$('status').textContent='Слухаю команду · 7 с';return}
  armed=0;$('q').value=cmd
- if(cfg.autoRun&&find(cmd))await run(cmd)
+ if(cfg.autoRun&&!screenData&&!$('agent').checked&&find(cmd))await run(cmd)
  else $('status').textContent='Перевір команду й натисни «Надіслати»'
  }catch(e){halt();fail(e)}finally{processing=false}}
  src.connect(node);node.connect(context.destination)
@@ -70,3 +70,18 @@ $('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObje
 $('pack').onchange=async()=>{try{let file=$('pack').files[0];if(file.size>60000)throw Error('Ліміт 60 КБ');let pack=JSON.parse(await file.text()).commands
 for(let [k,v] of Object.entries(pack))if(!k||norm(k)!==k||k in Object.prototype||find(k)||!Array.isArray(v)||!v.length||v.length>10||!v.every(x=>typeof x==='string'&&Object.hasOwn(actions,x)))throw Error('Неприпустима команда')
 if(confirm('Додати або замінити команди? '+Object.keys(pack).join(', '))){Object.assign(cfg.macros,pack);draw();save()}}catch(e){fail(e)}}
+let plan=[],runID=0,recording=false,captured=[]
+function labels(items){return items.map(id=>actions[id].split('|')[0]).join(' → ')}
+function review(items){
+ if(!Array.isArray(items)||!items.length||items.length>10||!items.every(id=>typeof id==='string'&&Object.hasOwn(actions,id)))throw Error('ШІ не зміг скласти сценарій із доступних дій.')
+ plan=items.slice();$('proposal').hidden=false;$('plan').textContent=labels(plan)
+}
+$('cancelPlan').onclick=()=>{plan=[];$('proposal').hidden=true}
+$('savePlan').onclick=()=>{$('steps').value=plan.map(id=>actions[id].split('|')[0]).join(', ');$('cancelPlan').click();page(2);$('phrase').focus()}
+$('runPlan').onclick=()=>{let text=plan.map(id=>actions[id].split('|')[0]).join(', ');$('cancelPlan').click();if(text)run(text)}
+$('record').onclick=()=>{recording=!recording;if(recording)captured=[];$('record').textContent=recording?'Завершити запис':'Записати дії зі списку';$('recordHint').textContent=recording?'Натискай кнопки нижче. Дії не виконуються.':''}
+function useAction(label){if(!recording)return run(label);captured.push(label);$('steps').value=captured.join(', ');if(captured.length>=10)$('record').click()}
+$('agent').onchange=()=>{$('cancelPlan').click();$('q').placeholder=$('agent').checked?'Опиши потрібний сценарій…':'Напиши команду або запитання…'}
+$('stop').onclick=()=>{runID++;cut();rec?.abort();$('cancelPlan').click()}
+$('theme').onchange=()=>{cfg.theme=$('theme').value;theme();save()}
+function theme(){$('theme').value=cfg.theme||'dark';document.body.classList.toggle('light',cfg.theme==='light')}

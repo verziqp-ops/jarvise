@@ -23,7 +23,7 @@ var remote struct {
 	paired  bool
 }
 
-func privateIP() string {
+var privateIP = func() string {
 	aa, _ := net.InterfaceAddrs()
 	for _, a := range aa {
 		ip, _, _ := net.ParseCIDR(a.String())
@@ -33,6 +33,7 @@ func privateIP() string {
 	}
 	return ""
 }
+
 func phone(op string) (string, error) {
 	remote.Lock()
 	defer remote.Unlock()
