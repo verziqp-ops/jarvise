@@ -5,8 +5,8 @@ async function speak(text){
  try{let mode=cfg.tts||'recordings'
  let data=await api('speech',{text,mode,language:cfg.reply,profile:cfg.p,key:mode==='openai'?$('key').value:''})
  if(n!==sequence)return
- if(!data)return systemSpeak(text)
- sound=new Audio('data:audio/'+(data.startsWith('UklG')?'wav':'mpeg')+';base64,'+data);if(mode==='piper'&&cfg.p>0){sound.preservesPitch=false;sound.playbackRate=[1,1.02,1.1,.94][cfg.p]}await sound.play()
+ if(!data){if(cfg.outputDevice?.id)throw Error('Голоси браузера використовують вихід Windows. Для вибраного пристрою обери Piper, VoiceLab або OpenAI.');return systemSpeak(text)}
+ sound=new Audio('data:audio/'+(data.startsWith('UklG')?'wav':'mpeg')+';base64,'+data);if(mode==='piper'&&cfg.p>0){sound.preservesPitch=false;sound.playbackRate=[1,1.02,1.1,.94][cfg.p]}const player=sound;await audioDevices.route(player);if(n===sequence)await player.play()
  }catch(e){fail(e)}
 }
 function encode(blob){return new Promise((ok,no)=>{let f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(blob)})}
@@ -31,11 +31,11 @@ function wav(samples){
  for(let i=0;i<samples.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,samples[i]))*32767,true)
  return new Blob([b],{type:'audio/wav'})
 }
-let dictate=false,lastAudio=null,eraseTimer;function halt(){looping=false;$('wave').classList.remove('live');micStream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')context.close();$('wake').textContent='Слухати «Джарвіс»';$('status').textContent='Мікрофон вимкнено'}
+let dictate=false,lastAudio=null,eraseTimer;function halt(){looping=false;$('inputLevel').value=$('meter').value=0;$('wave').classList.remove('live');micStream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')context.close();$('wake').textContent='Слухати «Джарвіс»';$('status').textContent='Мікрофон вимкнено'}
 $('wake').onclick=async()=>{
  if(looping){dictate=false;return halt()}
  try{
- micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
+ micStream=await audioDevices.openMic()
  context=new AudioContext({sampleRate:16000});if(context.sampleRate!==16000)throw Error('Не підтримується частота 16 кГц')
  let node=context.createScriptProcessor(2048,1,1),src=context.createMediaStreamSource(micStream)
  let buf=[],silence=0,on=false,processing=false,armed=0,session=context,noise=.002
@@ -43,7 +43,7 @@ $('wake').onclick=async()=>{
  node.onaudioprocess=async e=>{
  if(!looping||session!==context||processing||busy||sound&&!sound.paused||window.speechSynthesis?.speaking)return
  let a=e.inputBuffer.getChannelData(0),power=Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length)
- if(!on&&power<.02)noise=noise*.94+power*.06; $('meter').value=Math.min(1,power*9);if(power>Math.max(.006,Math.min(.034,noise*2.7))){on=true;silence=0}else silence++
+ if(!on&&power<.02)noise=noise*.94+power*.06; $('meter').value=$('inputLevel').value=Math.min(1,power*9);if(power>Math.max(.006,Math.min(.034,noise*2.7))){on=true;silence=0}else silence++
  buf.push(...a);if(!on){if(buf.length>4096)buf.splice(0,2048);return}
  if(silence<7&&buf.length<400000)return
  processing=true;let recording=wav(buf);buf=[];on=false;silence=0
@@ -89,3 +89,109 @@ function theme(){$('theme').value=cfg.theme||'dark';document.body.classList.togg
 
 $('retryAudio').onclick=async()=>{let blob=lastAudio;if(!blob||!confirm('Передати останню репліку та словник назв OpenAI для повторного розпізнавання? Це платний API.'))return
 try{let text=await api('retryTranscript',{media:await encode(blob),text:cfg.lexicon,key:$('key').value});$('q').value=text.slice(wakeMatch(text)?.[0].length||0);$('q').focus()}catch(e){fail(e)}}
+
+// WebView2 may issue new device IDs on a new localhost port.
+// Only a unique matching label can restore a saved device across origins.
+const audioDevices=(()=>{
+ const media=navigator.mediaDevices
+ const canRoute=typeof HTMLMediaElement.prototype.setSinkId==='function'
+ const kinds={inputDevice:'audioinput',outputDevice:'audiooutput'}
+ let devices=[],revision=0
+ const info=msg=>{$('audioInfo').textContent=msg}
+ const closeStream=s=>s?.getTracks().forEach(t=>t.stop())
+ function resolve(key){
+  const pref=cfg[key]
+  if(!pref?.id)return ''
+  const list=devices.filter(d=>d.kind===kinds[key])
+  const exact=list.find(d=>d.deviceId===pref.id)
+  if(exact)return exact.deviceId
+  const byName=list.filter(d=>pref.label&&d.label===pref.label)
+  return byName.length===1?byName[0].deviceId:null
+ }
+ async function refresh(){
+  if(!media?.enumerateDevices){info('Немає доступу до аудіопристроїв у WebView2.');return}
+  const ticket=++revision
+  const list=await media.enumerateDevices()
+  if(ticket!==revision)return
+  devices=list.filter(d=>d.deviceId&&d.deviceId!=='default')
+  const messages=[]
+  for(const key of Object.keys(kinds)){
+   const select=$(key),mic=key==='inputDevice'
+   const selected=resolve(key)
+   select.replaceChildren(new Option('Як у Windows',''))
+   const filtered=devices.filter(d=>d.kind===kinds[key])
+   filtered.forEach((d,i)=>select.add(new Option(d.label||((mic?'Мікрофон ':'Вихід ')+(i+1)),d.deviceId)))
+   if(selected===null){
+    const missing=new Option((cfg[key].label||'Пристрій')+' · недоступний','missing')
+    missing.disabled=true;select.add(missing)
+    messages.push(mic?'Обраний мікрофон недоступний. Запис зупинено.':'Вихід недоступний. Озвучення призупинено.')
+    if(mic&&looping){dictate=false;halt()}
+    if(!mic)cut()
+   }
+   select.value=selected??'missing'
+   if(!mic&&!canRoute){select.disabled=true;messages.push('Ця версія WebView2 підтримує тільки вихід Windows.')}
+  }
+  if(!devices.some(d=>d.label))messages.push('Натисни «Знайти пристрої» та дозволь доступ до мікрофона.')
+  info(messages.join(' ')||'Вибір зберігається автоматично.')
+ }
+ async function openMic(){
+  const options={echoCancellation:true,noiseSuppression:true}
+  if(cfg.inputDevice?.id){
+   await refresh()
+   if(resolve('inputDevice')===null&&!devices.some(d=>d.kind==='audioinput'&&d.label)){
+    const probe=await media.getUserMedia({audio:true})
+    try{await refresh()}finally{closeStream(probe)}
+   }
+   const id=resolve('inputDevice')
+   if(!id)throw Error('Вибери доступний мікрофон у налаштуваннях.')
+   options.deviceId={exact:id}
+  }
+  const stream=await media.getUserMedia({audio:options})
+  stream.getAudioTracks()[0]?.addEventListener('ended',()=>{
+   if(stream===micStream){dictate=false;halt();info('Мікрофон відключено. Вибери пристрій і ввімкни слухання знову.')}
+  })
+  refresh().catch(fail)
+  return stream
+ }
+ async function route(player){
+  if(!cfg.outputDevice?.id)return
+  if(!canRoute)throw Error('Обери «Як у Windows» або онови WebView2.')
+  await refresh()
+  const id=resolve('outputDevice')
+  if(!id)throw Error('Обраний аудіовихід недоступний. Перевір налаштування.')
+  try{await player.setSinkId(id)}catch{throw Error('Не вдалося вибрати вихід. Дозволь доступ через «Знайти пристрої».')}
+ }
+ function install(){
+  for(const key of Object.keys(kinds)){
+   $(key).onchange=async()=>{
+    const id=$(key).value
+    const d=devices.find(d=>d.deviceId===id&&d.kind===kinds[key])
+    if(id&&!d)return
+    cfg[key]=d?{id,label:d.label}:null;save()
+    if(key==='inputDevice'&&looping){
+     const single=dictate;halt();dictate=single;await $('wake').onclick()
+    }
+    if(key==='outputDevice')cut()
+    await refresh().catch(fail)
+   }
+  }
+  $('refreshAudio').onclick=async()=>{
+   let stream
+   try{stream=await media.getUserMedia({audio:true});await refresh()}
+   catch{info('Дозволь мікрофон у параметрах конфіденційності Windows і повтори пошук.')}
+   finally{closeStream(stream)}
+  }
+  $('testOutput').onclick=async()=>{
+   cut();const n=sequence
+   const samples=Float32Array.from({length:9600},(_,i)=>.14*Math.sin(2*Math.PI*(i<4800?440:660)*i/16000)*Math.sin(Math.PI*(i%4800)/4800))
+   const url=URL.createObjectURL(wav(samples)),player=new Audio(url)
+   sound=player
+   try{await route(player);if(n===sequence){await player.play();info('Тестовий сигнал на вибраному виході.')}}
+   catch(e){info(e.message)}
+   finally{setTimeout(()=>URL.revokeObjectURL(url),2000)}
+  }
+  media?.addEventListener?.('devicechange',()=>refresh().catch(fail))
+  refresh().catch(fail)
+ }
+ return {install,route,openMic}
+})()
