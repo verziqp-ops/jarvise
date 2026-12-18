@@ -1,5 +1,9 @@
 name: Jarvis Windows
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -10,22 +14,28 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-          cache: false
-      - run: go test ./...
+      - run: go test ./... && go vet ./...
   windows:
     needs: test
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-          cache: false
       - shell: pwsh
         run: |
           go build -trimpath -ldflags="-s -w -H windowsgui" -o Jarvis.exe .
           if ($LASTEXITCODE) { throw 'Compilation failed' }
           Get-FileHash Jarvis.exe | Format-List | Out-File SHA256.txt
+          $p = Start-Process "$PWD/Jarvis.exe" -PassThru
+          try {
+            Start-Sleep 10
+            $p.Refresh()
+            if ($p.HasExited -or !$p.MainWindowHandle) { throw 'Native window missing' }
+          } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id } }
       - uses: actions/upload-artifact@v4
         with:
           name: Jarvis-Windows-x64
@@ -34,5 +44,15 @@ jobs:
             README.md
             SHA256.txt
             Install-Speech.ps1
+            Install-VoiceLab.cmd
+            voices.py
             Ollama-local.cmd
-            LICENSE-QR.txt
+            LICENSE*.txt
+      - name: Publish updater executable for a version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (!(Select-String -Path updates.go -SimpleMatch ('const version = "' + $env:GITHUB_REF_NAME.Substring(1) + '"'))) { throw 'Version mismatch' }
+          gh release create "$env:GITHUB_REF_NAME" Jarvis.exe SHA256.txt --verify-tag --title "Jarvis $env:GITHUB_REF_NAME" --generate-notes

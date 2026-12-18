@@ -45,3 +45,13 @@ func TestBoundaries(t *testing.T) {
 		}
 	}
 }
+func TestVersions(t *testing.T) {
+	for _, tag := range []string{"v3.1.0", "v2.7.8", "v3.1.1/..", "4.0", "v3.1.2-beta"} {
+		if newer(tag) {
+			t.Fatal(tag)
+		}
+	}
+	if !newer("v3.10.0") {
+		t.Fatal("semver")
+	}
+}

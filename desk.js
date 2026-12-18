@@ -1,0 +1,112 @@
+Object.assign(actions,{
+ desktop:"Робочий стіл|рабочий стол|show desktop",minimize:"Згорни вікно|сверни окно|minimize",maximize:"Розгорни вікно|разверни окно|maximize",snapLeft:"Вікно ліворуч|окно слева|snap left",snapRight:"Вікно праворуч|окно справа|snap right",switch:"Перемкни вікно|переключи окно|switch window",tasks:"Всі вікна|все окна|task view",emoji:"Емодзі|эмодзи|emoji",access:"Доступність|доступность|accessibility",keyboard:"Екранна клавіатура|экранная клавиатура|on screen keyboard",project:"Проєктор|проектор|projector",zoomIn:"Збільш екран|увеличь экран|zoom in",zoomOut:"Зменш екран|уменьши экран|zoom out",zoomOff:"Вимкни лупу|выключи лупу|close magnifier",actionCenter:"Швидкі налаштування|быстрые настройки|quick settings",notifications:"Сповіщення|уведомления|notifications",voiceType:"Диктування|диктовка|dictation",clipboard:"Буфер обміну|буфер обмена|clipboard",color:"Кольорові фільтри|цветовые фильтры|color filters",gameBar:"Ігрова панель|игровая панель|game bar",searchPC:"Пошук Windows|поиск windows|windows search",
+ network:"Мережа|сеть|network",wifi:"Wi-Fi|вайфай|wifi",bt:"Bluetooth|блютуз",volume:"Мікшер гучності|микшер громкости|volume mixer",audio:"Налаштування звуку|настройки звука|sound settings",display:"Екран|экран|display",wall:"Шпалери|обои|wallpaper",theme:"Теми Windows|темы windows|windows themes",power:"Живлення|питание|power",devices:"Пристрої Windows|устройства windows|devices",storage:"Сховище|хранилище|storage",screenTime:"Частота екрана|частота экрана|refresh rate",watch:"Годинник|часы|clock",camera:"Камера|камеру|camera",calendar:"Google Calendar|календар|календарь|calendar",mail:"Gmail|пошта|почта",translator:"Google Translate|перекладач|переводчик",github:"GitHub|гітхаб|гитхаб",maps:"Google Maps|карти|карты",spotify:"Spotify|спотіфай|спотифай",weather:"Погода|погоду|weather",chatgpt:"ChatGPT|чат джипіті|чат гпт",tele:"Telegram|телеграм",docs:"Google Docs|гугл документи",ytmusic:"YouTube Music|ютуб мьюзик|ютуб музика",drive:"Google Drive|гугл диск",wait1:"Чекати секунду|жди секунду|wait one second",wait3:"Чекати 3 секунди|жди 3 секунды|wait 3 seconds",wait5:"Чекати 5 секунд|жди 5 секунд|wait 5 seconds"})
+const locale=()=>({uk:'uk-UA',ru:'ru-RU',en:'en-US'}[cfg.reply]||'uk-UA')
+function phrase(k){
+ const p=cfg.p
+ const lines={
+ hello:{uk:profiles.map(x=>x[2]),ru:['Системы готовы. Жду команду.','Сыграем? Погоди… Кто там стучит?','Мяу! Хи-хи, начинаем?','Слушай внимательно. Сначала дело, потом перерыв.'],en:['Systems ready. Awaiting instructions.','Shall we play? Wait… Who’s knocking?','Meow! Ready to go?','Listen carefully. First things first. Then a break.']},
+ done:{uk:profiles.map(x=>x[3]),ru:['Готово.','Ой, уже готово. Быстро, правда?','Мур-р, готово!','Готово. Дальше по плану.'],en:['Done.','Already done! Quick, right?','Meow! All done!','Done. On to the next task.']},
+ unknown:{uk:'Уточни, яку програму відкрити або яку дію виконати.',ru:'Уточни, что открыть или какое действие выполнить.',en:'Which app or action did you mean?'},
+ review:{uk:'Перевір запропоновані дії.',ru:'Проверь предложенные действия.',en:'Review these actions.'},
+ empty:{uk:'Нотаток ще немає.',ru:'Заметок пока нет.',en:'No notes yet.'},
+ timer:{uk:'Час вийшов!',ru:'Время вышло!',en:'Time is up!'}}
+ let v=lines[k][cfg.reply]||lines[k].uk;return Array.isArray(v)?v[p]:v
+}
+const names={calc:['Калькулятор','Калькулятор','Calculator'],notepad:['Блокнот','Блокнот','Notepad'],files:['Провідник','Проводник','Explorer'],taskmgr:['Диспетчер завдань','Диспетчер задач','Task Manager'],up:['Гучніше','Громче','Volume up'],down:['Тихіше','Тише','Volume down'],play:['Пуск / пауза','Пуск / пауза','Play / pause'],mute:['Звук','Звук','Mute'],next:['Наступний трек','Следующий трек','Next track'],prev:['Попередній трек','Предыдущий трек','Previous track'],settings:['Параметри','Настройки','Settings'],shot:['Знімок екрана','Снимок экрана','Screenshot']}
+function actionName(id){let all=actions[id].split('|');let i=['uk','ru','en'].indexOf(cfg.reply);return names[id]?.[i]||(/^[A-Z]/.test(all[0])?all[0]:all[i]||all[0])}
+const meanings={
+ youtube:'ютуб|ютюб|ютьюб|you tube|youtube',discord:'діскорд|дискорд|діскорт|discord',calc:'калькулятор|calculator|кальк',google:'гугл|google',files:'провідник|проводник|file explorer|мої файли|мои файлы',notepad:'блокнот|notepad|текстовий редактор',settings:'параметри|настройки|налаштування|settings',taskmgr:'диспетчер завдань|диспетчер задач|task manager',shot:'скріншот|скриншот|знімок екрана|снимок экрана|screenshot',up:'гучніше|погромче|громче|голосніше|louder|volume up|turn it up|додай звук|прибавь звук',down:'потише|тихіше|тише|quieter|volume down|turn it down|зменш гучність|убавь звук',next:'наступний трек|наступну пісню|следующая песня|следующий трек|next song|skip song',prev:'попередній трек|предыдущий трек|previous song',play:'паузу|пауза|pause music|resume music|музику на паузу'}
+function natural(text){
+ let value=norm(text).replace(/[,.!?]/g,' ').replace(/\s+/g,' ').trim()
+ if(!value||find(value)||/(^| )(не|нет|ні|not|never|dont|як|как|почему|чому|why|what|how|що|что|без|закрий|закрой|close|знайди|найди|search|видали|удали|delete|або|или|or)( |$)|n't|n’t/.test(value))return ''
+ const chunks=value.split(/ (?:і потім|а потім|а затем|and then|і|и|та|and|then|потім|затем) /)
+ let results=[]
+ for(const c of chunks){
+ let k=find(c)
+ if(!k){
+ const polite=c.replace(/^(?:будь ласка |можеш |можно |можешь |could you |please |пожалуйста |давай |открой |открыть |відкрити |відкрий |включи |запусти |увімкни |open |launch |show |me |the |мені |мне )+/,'').replace(/ (please|будь ласка|пожалуйста)$/,'')
+ k=find(polite)
+ }
+ if(!k){
+ let hits=Object.keys(meanings).filter(id=>meanings[id].split('|').some(a=>(' '+c+' ').includes(' '+a+' ')))
+ if(hits.length!==1)return ''
+ k=hits[0]
+ let left=' '+c+' '
+ for(let a of meanings[k].split('|').sort((a,b)=>b.length-a.length))left=left.replace(' '+a+' ',' ')
+ left=left.replace(/будь ласка|будь ласочка|на комп’ютері|на комп'ютері|на компе|could you|would you|can you|для мене|для меня|мог бы ты|for me|дай мені|зроби мені/g,' ')
+ if(left.trim().split(/\s+/).some(w=>w&&!/^(ну|ей|ти|ты|давай|будеш|можеш|можешь|можна|можно|мені|мне|там|пожалуйста|відкрий|відкрити|открыть|запустить|запустити|включить|відкриєш|вруби|открой|откроешь|запусти|запустити|покажи|включи|увімкни|зайди|перейди|на|у|в|для|зараз|сейчас|швидко|зроби|сделай|трохи|чуть|немного|музику|музыку|звук|постав|поставь|please|open|go|to|the|start|launch|run|show|me|turn|it|a|bit|make|music|play|now)$/.test(w)))return ''
+ }
+ results.push(actions[k].split('|')[0])
+ }
+ return results.join(', ')
+}
+$('saveRef').onclick=async()=>{try{let f=$('ref').files[0];if(!f||f.size>6291456)throw Error('WAV до 6 МБ');if(!confirm('Зберегти зразок для '+profiles[cfg.p][0]+' замість попереднього?'))return;await api('reference',{text:'ref',profile:cfg.p,media:await encode(f)});$('clipInfo').textContent='Зразок збережено';$('ref').value=''}catch(e){fail(e)}}
+function dashboard(){
+ const filter=document.createElement('input');filter.placeholder='Знайти дію…';filter.style.margin='0 0 12px';$('actions').before(filter);filter.oninput=()=>{let q=filter.value.toLowerCase();Array.from($('actions').children).forEach((b,i)=>b.hidden=!Object.values(actions)[i].toLowerCase().includes(q))}
+ if(cfg.checkStart)checkUpdates(false)
+ const home=document.querySelector('section'),hero=home.querySelector('.hero')
+ const grid=document.createElement('div');grid.className='widgets';home.prepend(grid)
+ grid.innerHTML='<div class="tile" data-id="clock"><small>СЬОГОДНІ</small><strong id="now"></strong><span id="today"></span></div><div class="tile" data-id="todo"><small>НАЙБЛИЖЧЕ</small><strong id="nextTime"></strong><span id="nextTitle"></span></div><div class="tile" data-id="control"><small>КЕРУВАННЯ</small><div id="switches"></div></div>'
+ hero.dataset.id='voice';grid.prepend(hero)
+ let moving;for(let el of grid.children){el.draggable=true;el.ondragstart=()=>moving=el;el.ondragover=e=>e.preventDefault();el.ondrop=e=>{e.preventDefault();if(moving){grid.insertBefore(moving,el);cfg.layout=Array.from(grid.children,i=>i.dataset.id);save();moving=null}}}
+ for(let id of cfg.layout||[]){let child=Array.from(grid.children).find(e=>e.dataset.id===id);if(child)grid.append(child)}
+ const repaint=()=>{let now=new Date(),event=cfg.events.slice().sort((a,b)=>a.time-b.time)[0];$('now').textContent=now.toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',hour12:false});$('today').textContent=now.toLocaleDateString(locale(),{weekday:'short',month:'short',day:'numeric'});$('nextTime').textContent=event?new Date(event.time).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}):'—';$('nextTitle').textContent=event?event.title:'Немає нагадувань'}
+ repaint();setInterval(repaint,10000)
+ btn('switches',cfg.speak?'Звук увімкнено':'Звук вимкнено',function(){cfg.speak=!cfg.speak;$('speak').checked=cfg.speak;this.textContent=cfg.speak?'Звук увімкнено':'Звук вимкнено';if(!cfg.speak)cut();save()})
+ btn('switches','Профіль голосу',()=>page(1))
+ $('reply').addEventListener('change',()=>{draw();repaint()})
+ $('autoRun').addEventListener('change',()=>{if(cfg.autoRun&&cfg.mode==='cloud')fail('Автонадсилання передає запити до хмари після активації.')})
+}
+async function checkUpdates(manual){
+ try{let v=await api('update');$('updateNote').textContent=v?'Доступна '+v:'Новіших випусків немає'
+ if(v)$('updateNote').onclick=async()=>{if(!confirm('Завантажити '+v+' з GitHub та замінити Jarvis.exe після перевірки SHA256?'))return
+ try{let tag=await api('update',{text:v});if(tag){$('updateNote').textContent=tag+' готова. Перезапусти застосунок.';$('updateNote').onclick=null}}catch(e){fail(e)}}
+ }catch(e){if(manual)fail(e)}
+}
+$('updates').onclick=()=>checkUpdates(true)
+function isNegative(s){return /(^| )(не|нет|ні|not|never|dont|don't|don’t|без|нехай не)( |$)/i.test(s)}
+function localText(uk,ru,en){return cfg.reply==='ru'?ru:cfg.reply==='en'?en:uk}
+async function intent(raw){
+ let s=norm(raw)
+ if(!s||isNegative(s)||/^(як |how |що |что |what |как |почему |why |чому )/.test(s))return
+ if(/^(скажи |подскажи |скажи мені |please )?(яка зараз година|сколько времени|сколько сейчас времени|which time|what time is it|який час|котра зараз година|который час)$/.test(s))return new Date().toLocaleTimeString(locale())
+ if(/^(сьогоднішня дата|дата|сегодняшняя дата|today.s date|date)$/.test(s))return new Date().toLocaleDateString(locale(),{dateStyle:'full'})
+ let m=s.match(/^(?:знайди|пошукай|найди|поищи|погугли|search for|search|find) (?:на |в |in |on )?(?:(ютубі|ютубе|youtube|google|гуглі|гугле) )?(.+)/)
+ if(m){await api('search',{mode:/ютуб|youtube/.test(m[1])?'video':'web',text:m[2]});return phrase('done')}
+ m=raw.match(/^(?:створи документ|создай документ|write document) (.+)/is)
+ if(m)return phrase('done')+' '+await api('noteFile',{text:m[1]})
+ m=raw.match(/^(?:запомни|remember|запиши нотатку|запиши заметку) (.+)/is)
+ if(m){cfg.notes.push(m[1]);cfg.notes=cfg.notes.slice(-100);save();draw();return phrase('done')}
+ if(['мои заметки','my notes','мої нотатки'].includes(s))return cfg.notes.join(' • ')||phrase('empty')
+ m=s.match(/^(?:поставь? |включи |set (?:a )?)?(?:таймер|timer) (?:на |for )?(\d+) (час|годин|хв|мин|сек|hour|min|sec)/)
+ if(m){let n=Number(m[1])*(/час|годин|hour/.test(m[2])?3600:/мин|хв|min/.test(m[2])?60:1);if(n>0&&n<=86400)return answer('таймер на '+n+' секунд',true)}
+ if(/^(?:відкрий|открой|запусти|open|launch|start|покажи|увімкни|включи) /i.test(raw)){
+ const needle=s.replace(/^(launch|start|покажи|включи) /,'')
+ if(find(s)||natural(s))return
+ let candidates=(await api('apps').then(JSON.parse)).filter(n=>n.toLowerCase()===needle)
+ if(candidates.length===1){if(confirm(localText('Відкрити ','Открыть ','Open ')+candidates[0]+'?')){await api('launch',{text:candidates[0]});return phrase('done')}return '×'}
+ }
+}
+function scheduleMacros(){
+ let prefix=document.createElement('div');prefix.className='box'
+ prefix.innerHTML='<h2>Автозапуск сценарію</h2><label>Сценарій<select id="targetMacro"></select></label><label>Подія<select id="trigger"><option value="time">Щодня у вибраний час</option><option value="online">З’явилась мережа</option><option value="offline">Зникла мережа</option><option value="start">Запуск застосунку</option></select></label><input type="time" id="timeAt"><button id="scheduleIt">Додати</button><div id="rules"></div>'
+ $('custom').parentElement.after(prefix)
+ cfg.rules??=[]
+ function render(){
+ $('targetMacro').replaceChildren(...Object.keys(cfg.macros).map(k=>new Option(k,k)));$('rules').replaceChildren()
+ cfg.rules.forEach((r,i)=>btn('rules',r.k+' · '+(r.time||r.ev)+' ×',()=>{cfg.rules.splice(i,1);save();render()}))}
+ new MutationObserver(render).observe($('custom'),{childList:true})
+ $('scheduleIt').onclick=()=>{let k=$('targetMacro').value,ev=$('trigger').value,time=ev==='time'?$('timeAt').value:null;if(!k||ev==='time'&&!time)return fail('Вибери сценарій і час');if(confirm(labels(cfg.macros[k])+' · Автозапуск без підтвердження?')){cfg.rules.push({k,ev,time,steps:JSON.stringify(cfg.macros[k])});save();render()}}
+ function event(ev){let d=new Date(),now=d.toTimeString().slice(0,5);for(let r of cfg.rules)if(ev===r.ev&&(ev!=='time'||r.time===now&&r.day!==d.toDateString())&&r.steps===JSON.stringify(cfg.macros[r.k])&&!busy&&!screenData&&!$('agent').checked){r.day=d.toDateString();save();run(r.k)}}
+ render();event('start');window.addEventListener('online',()=>event('online'));window.addEventListener('offline',()=>event('offline'));setInterval(()=>event('time'),10000)
+}
+function suggest(s){
+ if(!s||isNegative(s)||/[?]/.test(s)||/(що|что|как |чому |how |what |why |закр|close|знайди|найд|search|or |або|или )/.test(s))return null
+ let words=s.toLowerCase().replace(/[^a-zа-яіїєґё0-9 ]/giu,' ').split(/\s+/).filter(Boolean)
+ if(words.length>9)return null
+ let keys=Object.keys(meanings).filter(k=>meanings[k].split('|').some(w=>w.length>=5&&(' '+words.join(' ')+' ').includes(' '+w+' ')))
+ return keys.length===1?keys:null
+}
+function wakeMatch(text){return text.match(/^\s*(?:гей[, ]+|эй[, ]+|hey[, ]+)?(?:джарв[іи]с|джарвес|джарвіз|джарвиз|jarvis|джар віс|джар вис|джарвiс|джарвіc)(?=$|[\s,:.!?–—-])[\s,:.!?–—-]*/i)}
+function correctTerms(t){return t.replace(/(?:ютуб|ютюб|ютьюб|you tube)(?![а-яії])/gi,'YouTube').replace(/д[іи]скорд(?![а-яії])/gi,'Discord').replace(/гугл(?![а-яії])/gi,'Google')}

@@ -1,6 +1,11 @@
 package main
 
 import "errors"
+import "os/exec"
 
-func launch(s string)   {}
-func media(i int) error { return errors.New("Windows only") }
+func silent(cmd *exec.Cmd) {}
+
+func launch(s string)         { select {} }
+func media(i int) error       { return errors.New("Windows only") }
+func input(x Input) error     { return errors.New("Windows only") }
+func chord(keys ...int) error { return errors.New("Windows only") }

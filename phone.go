@@ -15,12 +15,18 @@ import (
 
 //go:embed phone.html
 var remoteUI string
+
+//go:embed link.js
+var linkJS string
+
+//go:embed nacl.js
+var naclJS string
 var remote struct {
 	sync.Mutex
-	s       *http.Server
-	until   time.Time
-	session string
-	paired  bool
+	s             *http.Server
+	until         time.Time
+	inbox, outbox []string
+	paired        bool
 }
 
 var privateIP = func() string {
@@ -62,7 +68,7 @@ func phone(op string) (string, error) {
 	host := ln.Addr().String()
 	url := "http://" + host
 	remote.until = time.Now().Add(2 * time.Minute)
-	remote.session = ""
+	remote.inbox, remote.outbox = nil, nil
 	s := &http.Server{ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
 	remote.s = s
 	last := time.Time{}
@@ -74,6 +80,16 @@ func phone(op string) (string, error) {
 			http.Error(w, "host", 403)
 			return
 		}
+		if r.Method == "GET" && r.URL.Path == "/nacl.js" {
+			w.Header().Set("Content-Type", "text/javascript")
+			io.WriteString(w, naclJS)
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/link.js" {
+			w.Header().Set("Content-Type", "text/javascript")
+			io.WriteString(w, linkJS)
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			io.WriteString(w, remoteUI)
@@ -83,6 +99,20 @@ func phone(op string) (string, error) {
 		defer remote.Unlock()
 		if remote.s != s || time.Now().After(remote.until) || r.Method != "POST" || r.Header.Get("Origin") != url || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Pair")), []byte(secret)) != 1 {
 			http.Error(w, "expired", 403)
+			return
+		}
+		if r.URL.Path == "/exchange" {
+			raw, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+			if e != nil {
+				http.Error(w, "limit", 400)
+				return
+			}
+			answer, e := exchange(string(raw), true)
+			if e != nil {
+				http.Error(w, "failed", 400)
+				return
+			}
+			io.WriteString(w, answer)
 			return
 		}
 		if time.Since(last) < 180*time.Millisecond {
@@ -125,5 +155,27 @@ func phone(op string) (string, error) {
 		}
 	})
 	out, _ := json.Marshal(map[string]string{"link": url + "/#" + secret, "host": host})
+	return string(out), nil
+}
+
+func exchange(payload string, phone bool) (string, error) {
+	var packets []string
+	if remote.s == nil || time.Now().After(remote.until) || len(payload) > 1<<20 || json.Unmarshal([]byte(payload), &packets) != nil || len(packets) > 10 {
+		return "", fmt.Errorf("Сеанс завершено")
+	}
+	src, dst := &remote.inbox, &remote.outbox
+	if phone {
+		src, dst = dst, src
+	}
+	size := 0
+	for _, s := range *dst {
+		size += len(s)
+	}
+	if size+len(payload) > 4<<20 {
+		return "", fmt.Errorf("Черга переповнена")
+	}
+	*dst = append(*dst, packets...)
+	out, _ := json.Marshal(*src)
+	*src = nil
 	return string(out), nil
 }

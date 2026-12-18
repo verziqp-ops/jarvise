@@ -8,3 +8,10 @@ Temp/
 Models/
 settings.json
 .env*
+WebView/
+VoiceLab/
+Documents/
+*.bak
+*.bin
+*.gguf
+*.onnx

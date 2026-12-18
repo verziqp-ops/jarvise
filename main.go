@@ -22,6 +22,12 @@ var qr string
 //go:embed studio.js
 var studio string
 
+//go:embed desk.js
+var desk string
+
+//go:embed desk.css
+var style string
+
 //go:embed index.html
 var html string
 var mu sync.Mutex
@@ -32,6 +38,7 @@ type Msg struct {
 	Content string `json:"content"`
 }
 type Input struct {
+	Language, Quality          string
 	Profile                    int
 	Media                      string
 	Op, Text, Mode, Model, Key string
@@ -46,6 +53,18 @@ func chat(x Input) (string, error) {
 		if x.Key == "" {
 			return "", fmt.Errorf("Введи API-ключ у налаштуваннях")
 		}
+	} else if x.Mode == "builtin" {
+		if x.Media != "" {
+			return "", fmt.Errorf("Для знімка обери модель із зором")
+		}
+		local, key, stop, e := builtin()
+		if e != nil {
+			return "", e
+		}
+		defer stop()
+		url = local
+		x.Key = key
+		x.Model = "jarvis"
 	} else if x.Mode != "local" {
 		return "", fmt.Errorf("Обери режим ШІ")
 	}
@@ -60,7 +79,7 @@ func chat(x Input) (string, error) {
 	body, _ := json.Marshal(map[string]interface{}{"model": x.Model, "messages": messages, "stream": false})
 	req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	if x.Mode == "cloud" {
+	if x.Mode == "cloud" || x.Mode == "builtin" {
 		req.Header.Set("Authorization", "Bearer "+x.Key)
 	}
 	res, e := (&http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
@@ -77,7 +96,21 @@ func chat(x Input) (string, error) {
 func action(s string) error {
 	root := filepath.Join(os.Getenv("SystemRoot"), "System32")
 	var c *exec.Cmd
+	if keys, ok := shortcuts[s]; ok {
+		return chord(keys...)
+	}
+	if dest, ok := destinations[s]; ok {
+		proc := exec.Command(filepath.Join(root, "rundll32.exe"), "url.dll,FileProtocolHandler", dest)
+		if err := proc.Start(); err != nil {
+			return err
+		}
+		go proc.Wait()
+		return nil
+	}
 	switch s {
+	case "wait1", "wait3", "wait5":
+		time.Sleep(time.Duration(s[4]-'0') * time.Second)
+		return nil
 	case "calc", "notepad", "taskmgr", "mspaint":
 		c = exec.Command(filepath.Join(root, s+".exe"))
 	case "files":
@@ -99,6 +132,20 @@ func action(s string) error {
 }
 func api(x Input) (string, error) {
 	switch x.Op {
+	case "apps", "search", "launch", "noteFile":
+		return utility(x)
+	case "installed":
+		exists := func(path string) bool { _, e := os.Stat(path); return e == nil }
+		b, _ := json.Marshal(map[string]bool{"chat": exists("Models/chat.gguf") && exists("Models/llama/llama-server.exe"), "small": exists("Speech/small.bin")})
+		return string(b), nil
+	case "update":
+		return update(x)
+	case "input":
+		return "", input(x)
+	case "exchange":
+		remote.Lock()
+		defer remote.Unlock()
+		return exchange(x.Text, false)
 	case "pair", "disconnect":
 		return phone(x.Op)
 	case "load":
@@ -119,8 +166,10 @@ func api(x Input) (string, error) {
 			return "", e
 		}
 		return "", os.Rename(state+".tmp", state)
-	case "clip", "speech", "removeClip":
+	case "reference", "clip", "speech", "removeClip":
 		return audio(x)
+	case "retryTranscript":
+		return cloudTranscript(x)
 	case "transcribe":
 		return transcribe(x)
 	case "chat":
@@ -153,6 +202,26 @@ func main() {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if r.Host != host {
 			http.Error(w, "host", 403)
+			return
+		}
+		if r.URL.Path == "/nacl.js" {
+			w.Header().Set("Content-Type", "text/javascript")
+			io.WriteString(w, naclJS)
+			return
+		}
+		if r.URL.Path == "/link.js" {
+			w.Header().Set("Content-Type", "text/javascript")
+			io.WriteString(w, linkJS)
+			return
+		}
+		if r.URL.Path == "/desk.js" {
+			w.Header().Set("Content-Type", "text/javascript")
+			io.WriteString(w, desk)
+			return
+		}
+		if r.URL.Path == "/desk.css" {
+			w.Header().Set("Content-Type", "text/css")
+			io.WriteString(w, style)
 			return
 		}
 		if r.URL.Path == "/studio.js" {
@@ -188,6 +257,6 @@ func main() {
 	})
 	link := url + "/#" + token
 	fmt.Println(link)
-	go launch(link)
-	http.Serve(ln, nil)
+	go http.Serve(ln, nil)
+	launch(link)
 }
