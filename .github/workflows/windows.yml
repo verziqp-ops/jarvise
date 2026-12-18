@@ -1,0 +1,38 @@
+name: Jarvis Windows
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: go test ./...
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - shell: pwsh
+        run: |
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o Jarvis.exe .
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          Get-FileHash Jarvis.exe | Format-List | Out-File SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Windows-x64
+          path: |
+            Jarvis.exe
+            README.md
+            SHA256.txt
+            Install-Speech.ps1
+            Ollama-local.cmd
+            LICENSE-QR.txt
