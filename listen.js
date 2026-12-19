@@ -308,6 +308,8 @@ function directChain(text){
  if(hit)t=t.slice(hit[0].length)
  if(isNegative(t)||/^(?:як|как|why|what|how|should|чи варто|знайди|пошукай|найди|search|find|запиши|remember|додай|добавь|add) /i.test(t))return null
  t=t.replace(/\s*[.?!;,]\s*(?=(?:і |и |та |а |and |then |потім |затем ))/giu,' ').replace(/(відкрий|открой|открыть|open|launch|запусти)[.,!]\s+/giu,'$1 ').replace(/\s+/g,' ').trim()
+ t=t.replace(/(?:зменш(?:и)?|убавь|зроби\s+тихіше|turn\s+down)\s+(?:гучність|звук|голос|volume|sound)?\s*(?:на|by)?\s*(\d{1,3})/giu,(_,n)=>Array(Math.max(1,Math.min(20,Math.ceil(Number(n)/5)))).fill('тихіше').join(' і '))
+ t=t.replace(/(?:збільш(?:и)?|додай)\s+(?:гучність|звук|голос|volume|sound)?\s*(?:на|by)?\s*(\d{1,3})/giu,(_,n)=>Array(Math.max(1,Math.min(20,Math.ceil(Number(n)/5)))).fill('гучніше').join(' і '))
  const parts=t.split(/\s*(?:[,;]\s*(?!(?:будь ласка|пожалуйста|please)\s*[.!?]?$)|\s+)(?:(?:і|а|и|та|and)\s+)?(?:потім|після цього|потом|затем|после этого|then|after that)\s+|\s+(?:та|і|и|and)\s+|,\s*(?=(?:відкрий|открой|запусти|open|launch)\s+)/iu)
  if(parts.length>10)return null
  const ids=[]
