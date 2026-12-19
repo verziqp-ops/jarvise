@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -141,13 +142,18 @@ func setupRoot(exe string) error {
 			return fmt.Errorf("Пошкоджена збірка")
 		}
 		folder := filepath.Join(base, "JarvisData")
+		if custom := strings.TrimSpace(os.Getenv("JARVIS_DATA_DIR")); custom != "" {
+			folder = custom
+		} else if runtime.GOOS == "windows" {
+			if _, e := os.Stat(`E:\`); e == nil {
+				folder = `E:\JarvisData`
+			}
+		}
 		if e := os.MkdirAll(folder, 0700); e != nil {
 			return e
 		}
 		assetRoot = filepath.Join(folder, "Runtime-"+payloadHash[:12])
-		if _, e := os.Stat(filepath.Join(base, "settings.json")); os.IsNotExist(e) {
-			base = folder
-		}
+		base = folder
 	}
 	return os.Chdir(base)
 }
