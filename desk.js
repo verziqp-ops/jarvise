@@ -84,6 +84,18 @@ async function intent(raw){
   $('speak').checked=/^(вимкни|выключи|turn off)/.test(s);$('speak').dispatchEvent(new Event('change'));return phrase('done')
  }
  if(!s||isNegative(s)||/^(як |how |що |что |what |как |почему |why |чому )/.test(s))return
+ if(/(?:поясни|розбери|проаналізуй|опиши|що на екрані|explain|analy[sz]e)\s+(?:помилку|екран|це|what|the screen|error)?/i.test(raw)){
+  if(typeof captureScreen!=='function')return localText('Знімок екрана недоступний','Снимок экрана недоступен','Screen capture is unavailable')
+  await captureScreen();
+  if(screenData)return answer('Поясни, що видно на екрані та як виправити помилку.',true)
+  return localText('Не вдалося отримати знімок екрана','Не удалось получить снимок экрана','I could not capture the screen')
+ }
+ let fileQuery=raw.trim().match(/^(?:знайди|пошукай|найди|поищи|find|search for)\s+(?:файл|файли|файл\s+з|file|files)?\s*(.+)$/i)
+ if(fileQuery&&fileQuery[1]&&!/^(на |в |in |on )?(гугл|google|ютуб|youtube)/i.test(fileQuery[1])){
+  let found=[];try{found=JSON.parse(await api('findFile',{text:fileQuery[1].trim()}))}catch{}
+  if(!found.length)return localText('Файлів не знайдено','Файлы не найдены','No matching files found')
+  return localText('Знайшов файли: '+found.slice(0,5).join(', '),'Нашёл файлы: '+found.slice(0,5).join(', '),'I found: '+found.slice(0,5).join(', '))
+ }
  if(/^(скажи |подскажи |скажи мені |please )?(яка зараз година|сколько времени|сколько сейчас времени|which time|what time is it|який час|котра зараз година|который час)$/.test(s))return new Date().toLocaleTimeString(locale())
  if(/^(сьогоднішня дата|дата|сегодняшняя дата|today.s date|date)$/.test(s))return new Date().toLocaleDateString(locale(),{dateStyle:'full'})
  let m=s.match(/^(?:знайди|пошукай|найди|поищи|погугли|search for|search|find) (?:на |в |in |on )?(?:(ютубі|ютубе|youtube|google|гуглі|гугле) )?(.+)/)

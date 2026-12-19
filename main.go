@@ -137,7 +137,7 @@ func action(s string) error {
 }
 func api(x Input) (string, error) {
 	switch x.Op {
-	case "apps", "search", "launch", "noteFile":
+	case "apps", "search", "launch", "findFile", "noteFile":
 		return utility(x)
 	case "installed":
 		exists := func(path string) bool { _, e := os.Stat(resource(path)); return e == nil }

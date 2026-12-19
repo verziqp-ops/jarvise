@@ -52,6 +52,43 @@ func utility(x Input) (string, error) {
 			base = "https://www.youtube.com/results?search_query="
 		}
 		target = base + url.QueryEscape(x.Text)
+	case "findFile":
+		q := strings.ToLower(strings.TrimSpace(x.Text))
+		if q == "" || len(q) > 160 {
+			return "", fmt.Errorf("Вкажи назву файлу")
+		}
+		roots := []string{}
+		for _, k := range []string{"USERPROFILE", "HOME"} {
+			if v := os.Getenv(k); v != "" {
+				roots = append(roots, v)
+			}
+		}
+		seen := map[string]bool{}
+		results := []string{}
+		for _, root := range roots {
+			filepath.WalkDir(root, func(path string, d os.DirEntry, e error) error {
+				if e != nil || len(results) >= 20 {
+					return filepath.SkipDir
+				}
+				if d.IsDir() {
+					n := strings.ToLower(d.Name())
+					if n == "appdata" || n == "node_modules" || n == ".git" {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if strings.Contains(strings.ToLower(d.Name()), q) && !seen[path] {
+					seen[path] = true
+					results = append(results, path)
+				}
+				return nil
+			})
+			if len(results) >= 20 {
+				break
+			}
+		}
+		out, _ := json.Marshal(results)
+		return string(out), nil
 	case "noteFile":
 		if len(x.Text) > 50000 {
 			return "", fmt.Errorf("Завеликий документ")

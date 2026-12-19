@@ -19,9 +19,10 @@ $('clipTest').onclick=()=>speak($('match').value.trim())
 $('tts').onchange=()=>{if($('tts').value==='openai'&&!confirm('Озвучені тексти надсилатимуться OpenAI навіть у локальному режимі. API платний. Увімкнути?')){$('tts').value=cfg.tts;return}cfg.tts=$('tts').value;save()}
 $('pair').onclick=async()=>{try{let x=JSON.parse(await api('pair'));let code=qrcode(0,'M');window.shared=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');code.addData(x.link+'.'+window.shared);code.make();$('qr').innerHTML=code.createImgTag(5,24);$('connection').textContent=x.host+' · відскануй за 2 хвилини'}catch(e){fail(e)}}
 $('disconnect').onclick=async()=>{await api('disconnect');$('qr').replaceChildren();$('connection').textContent='Пульт вимкнено'}
-$('capture').onclick=async()=>{
+window.captureScreen=async()=>{
  let stream
  try{stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});let v=document.createElement('video');v.srcObject=stream;v.muted=true;await v.play();await new Promise(ok=>setTimeout(ok,250));let c=document.createElement('canvas');c.width=Math.min(v.videoWidth,1600);c.height=c.width*v.videoHeight/v.videoWidth;c.getContext('2d').drawImage(v,0,0,c.width,c.height);$('shot').src=c.toDataURL('image/jpeg',.84);screenData=$('shot').src.split(',')[1];$('remove').hidden=false;$('q').value='Поясни, що на цьому знімку.'}catch(e){fail(e)}finally{stream?.getTracks().forEach(t=>t.stop())}}
+$('capture').onclick=window.captureScreen
 $('remove').onclick=()=>{screenData='';$('shot').removeAttribute('src');$('remove').hidden=true}
 function wav(samples){
  let b=new ArrayBuffer(44+samples.length*2),d=new DataView(b)
