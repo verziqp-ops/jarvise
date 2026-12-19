@@ -102,3 +102,9 @@ func chord(keys ...int) error {
 	}
 	return nil
 }
+
+func bootFailure(msg string) {
+	text, _ := syscall.UTF16PtrFromString("Перемісти Jarvis.exe в папку з правом запису.\n" + msg)
+	title, _ := syscall.UTF16PtrFromString("Джарвіс")
+	syscall.NewLazyDLL(filepath.Join(os.Getenv("SystemRoot"), "System32", "user32.dll")).NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), 16)
+}

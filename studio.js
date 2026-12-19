@@ -6,7 +6,7 @@ async function speak(text){
  let data=await api('speech',{text,mode,language:cfg.reply,profile:cfg.p,key:mode==='openai'?$('key').value:''})
  if(n!==sequence)return
  if(!data){if(cfg.outputDevice?.id)throw Error('Голоси браузера використовують вихід Windows. Для вибраного пристрою обери Piper, VoiceLab або OpenAI.');return systemSpeak(text)}
- sound=new Audio('data:audio/'+(data.startsWith('UklG')?'wav':'mpeg')+';base64,'+data);if(mode==='piper'&&cfg.p>0){sound.preservesPitch=false;sound.playbackRate=[1,1.02,1.1,.94][cfg.p]}const player=sound;await audioDevices.route(player);if(n===sequence)await player.play()
+ sound=new Audio('data:audio/'+(data.startsWith('UklG')?'wav':'mpeg')+';base64,'+data);if(mode==='piper'&&cfg.p>0){sound.preservesPitch=false;sound.playbackRate=[1,1.02,1.1,.94][cfg.p]}sound.volume=cfg.volume??1;const player=sound;await audioDevices.route(player);if(n===sequence)await player.play()
  }catch(e){fail(e)}
 }
 function encode(blob){return new Promise((ok,no)=>{let f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(blob)})}
@@ -31,7 +31,7 @@ function wav(samples){
  for(let i=0;i<samples.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,samples[i]))*32767,true)
  return new Blob([b],{type:'audio/wav'})
 }
-let dictate=false,lastAudio=null,eraseTimer;function halt(){looping=false;$('inputLevel').value=$('meter').value=0;$('wave').classList.remove('live');micStream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')context.close();$('wake').textContent='Слухати «Джарвіс»';$('status').textContent='Мікрофон вимкнено'}
+let dictate=false,lastAudio=null,eraseTimer;function halt(){dictate=false;looping=false;document.body.style.setProperty('--level',0);$('inputLevel').value=$('meter').value=0;$('wave').classList.remove('live');micStream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')context.close();$('wake').textContent='Слухати «Джарвіс»';$('status').textContent='Мікрофон вимкнено'}
 $('wake').onclick=async()=>{
  if(looping){dictate=false;return halt()}
  try{
@@ -43,7 +43,7 @@ $('wake').onclick=async()=>{
  node.onaudioprocess=async e=>{
  if(!looping||session!==context||processing||busy||sound&&!sound.paused||window.speechSynthesis?.speaking)return
  let a=e.inputBuffer.getChannelData(0),power=Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length)
- if(!on&&power<.02)noise=noise*.94+power*.06; $('meter').value=$('inputLevel').value=Math.min(1,power*9);if(power>Math.max(.006,Math.min(.034,noise*2.7))){on=true;silence=0}else silence++
+ if(!on&&power<.02)noise=noise*.94+power*.06; $('meter').value=$('inputLevel').value=Math.min(1,power*9);document.body.style.setProperty('--level',Math.min(1,power*9));if(power>Math.max(cfg.floor??.006,Math.min(.034,noise*2.7))){on=true;silence=0}else silence++
  buf.push(...a);if(!on){if(buf.length>4096)buf.splice(0,2048);return}
  if(silence<7&&buf.length<400000)return
  processing=true;let recording=wav(buf);buf=[];on=false;silence=0

@@ -69,7 +69,7 @@ func audio(x Input) (string, error) {
 	defer cancel()
 	var data []byte
 	if x.Mode == "piper" || x.Mode == "reference" {
-		exe, _ := filepath.Abs("Speech/piper/piper.exe")
+		exe, _ := filepath.Abs(resource("Speech/piper/piper.exe"))
 		name := "voice"
 		if x.Language == "ru" {
 			name = "ru_RU-natasha-medium"
@@ -85,7 +85,7 @@ func audio(x Input) (string, error) {
 		if name != "voice" {
 			v[2] = "0"
 		}
-		model, _ := filepath.Abs("Speech/" + name + ".onnx")
+		model, _ := filepath.Abs(resource("Speech/" + name + ".onnx"))
 		if _, e := os.Stat(model); e != nil {
 			return "", fmt.Errorf("Немає голосу %s у Speech. Додай пакет або обери голос браузера", name)
 		}
@@ -115,7 +115,7 @@ func audio(x Input) (string, error) {
 			result := filepath.Join(dir, "converted.wav")
 			cctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer stop()
-			convert := exec.CommandContext(cctx, "VoiceLab/Scripts/python.exe", "voices.py", wav, ref, result)
+			convert := exec.CommandContext(cctx, resource("VoiceLab/Scripts/python.exe"), resource("voices.py"), wav, ref, result)
 			silent(convert)
 			if e = convert.Run(); e != nil {
 				return "", fmt.Errorf("Перевір встановлення VoiceLab, наявність моделей і якість WAV")
@@ -175,17 +175,18 @@ func transcribe(x Input) (string, error) {
 	if x.Quality == "small" {
 		model = "Speech/small.bin"
 	}
+	model = resource(model)
 	if _, e := os.Stat(model); e != nil {
 		if x.Quality == "small" {
 			return "", fmt.Errorf("Додай Speech/small.bin для точного режиму")
 		}
-		model = "Speech/tiny.bin"
+		model = resource("Speech/tiny.bin")
 	}
 	args := []string{"-m", model, "-l", lang, "-f", file, "-otxt", "-nt", "-np", "-bs", "5", "-t", "4"}
 	if x.Text != "" && len(x.Text) < 600 {
 		args = append(args, "--prompt", x.Text)
 	}
-	cmd := exec.CommandContext(ctx, "Speech/whisper/whisper-cli.exe", args...)
+	cmd := exec.CommandContext(ctx, resource("Speech/whisper/whisper-cli.exe"), args...)
 	silent(cmd)
 	if cmd.Run() != nil {
 		return "", fmt.Errorf("Перевір локальний пакет Whisper у Speech")

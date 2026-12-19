@@ -1,0 +1,9 @@
+Personal noncommercial use. Unchanged voices from https://huggingface.co/rhasspy/piper-voices
+RyanSpeech: CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/
+Natasha SOVA TTS: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+See Licenses for model cards and upstream notices, assets.json for SHA256 and sources.
+https://github.com/rhasspy/piper/releases/tag/2023.11.14-2
+https://github.com/espeak-ng/espeak-ng
+https://github.com/ggml-org/whisper.cpp/releases/tag/v1.7.6
+https://github.com/ggml-org/llama.cpp/releases/tag/b12948
+https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF

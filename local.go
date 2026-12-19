@@ -25,10 +25,10 @@ func builtin() (string, string, func(), error) {
 		return fail("Немає ключа сеансу")
 	}
 	key := fmt.Sprintf("%x", b)
-	path, _ := filepath.Abs("Models/llama/llama-server.exe")
-	model, _ := filepath.Abs("Models/chat.gguf")
+	path, _ := filepath.Abs(resource("Models/llama/llama-server.exe"))
+	model, _ := filepath.Abs(resource("Models/chat.gguf"))
 	if _, e = os.Stat(model); e != nil {
-		return fail("Додай пакет Jarvis-Chat поруч із програмою")
+		return fail("Не знайдено Models/chat.gguf. Перезапусти повну збірку Jarvis.exe")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	cmd := exec.CommandContext(ctx, path, "--model", model, "--host", "127.0.0.1", "--port", fmt.Sprint(port), "--api-key", key, "--ctx-size", "4096", "--parallel", "1", "--threads", "4", "--no-webui", "--alias", "jarvis")

@@ -110,3 +110,141 @@ function suggest(s){
 }
 function wakeMatch(text){return text.match(/^\s*(?:гей[, ]+|эй[, ]+|hey[, ]+)?(?:джарв[іи]с|джарвес|джарвіз|джарвиз|jarvis|джар віс|джар вис|джарвiс|джарвіc)(?=$|[\s,:.!?–—-])[\s,:.!?–—-]*/i)}
 function correctTerms(t){return t.replace(/(?:ютуб|ютюб|ютьюб|you tube)(?![а-яії])/gi,'YouTube').replace(/д[іи]скорд(?![а-яії])/gi,'Discord').replace(/гугл(?![а-яії])/gi,'Google')}
+
+async function boot(){
+ const dialog=$('startup')
+ dialog.oncancel=e=>e.preventDefault()
+ try{
+  for(;;){
+   let n=Number(await api('boot'))
+   if(n===100){dialog.close();return}
+   if(!dialog.open)dialog.showModal()
+   if(n>0){$('loading').value=n;$('startupNote').textContent='Розпаковую в JarvisData поруч із програмою · '+n+'%'}
+   await new Promise(resolve=>setTimeout(resolve,220))
+  }
+ }catch(e){
+  $('loading').hidden=true
+  $('startupNote').textContent=e.message+' Перевір вільне місце й доступ до папки. Закрий програму та спробуй ще раз.'
+  if(!dialog.open)dialog.showModal()
+  throw e
+ }
+}
+function workspace(){
+ const home=document.querySelector('section'),grid=home.querySelector('.widgets')
+ const icons=[
+ 'M3 10 12 3 21 10V21H15V14H9V21H3Z',
+ 'M3 10V14M7 6V18M12 3V21M17 7V17M21 10V14',
+ 'M5 7 10 12 5 17M13 17H20',
+ 'M3 7H9M13 7H21M3 17H13M17 17H21M9 4V10H13V4ZM13 14V20H17V14Z',
+ 'M11 17H3V4H17V7M6 21H11M8 17V21M15 10H22V21H15ZM18 18H19',
+ 'M4 17H20L18 14V10A6 6 0 0 0 6 10V14ZM10 20Q12 22 14 20M12 2V4',
+ 'M11 4H4V20H11M9 12H21M17 8L21 12L17 16']
+ function icon(path){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>'}
+ document.querySelectorAll('aside button').forEach((b,i)=>{
+  let label=b.textContent;b.title=label;b.setAttribute('aria-label',label)
+  b.innerHTML=icon(icons[i])+'<span></span>';b.lastChild.textContent=label
+ })
+ $('collapse').innerHTML=icon('M3 4H21V20H3ZM9 4V20')
+ function fold(){
+  document.body.classList.toggle('fold',!!cfg.fold)
+  $('collapse').title=cfg.fold?'Розгорнути меню':'Згорнути меню'
+  $('collapse').setAttribute('aria-label',$('collapse').title)
+ }
+ fold();$('collapse').onclick=()=>{cfg.fold=!cfg.fold;fold();save()}
+ home.prepend($('tabs'),$('picker'))
+ const panels={voice:'Голос',clock:'Годинник',todo:'Нагадування',control:'Керування',quick:'Швидкі дії'}
+ cfg.hiddenWidgets??=[]
+ function widgets(){
+  for(let w of [...grid.children,$('quick')])w.hidden=cfg.hiddenWidgets.includes(w.dataset.id||w.id)
+  grid.hidden=Array.from(grid.children).every(w=>w.hidden)
+ }
+ for(let [id,label] of Object.entries(panels)){
+  let el=document.createElement('label'),input=document.createElement('input')
+  input.type='checkbox';input.checked=!cfg.hiddenWidgets.includes(id)
+  input.onchange=()=>{cfg.hiddenWidgets=cfg.hiddenWidgets.filter(k=>k!==id);if(!input.checked)cfg.hiddenWidgets.push(id);widgets();save()}
+  el.append(input,' '+label);$('picker').append(el)
+ }
+ $('edit').onclick=()=>{$('picker').hidden=!$('picker').hidden}
+ const tabs=Array.from($('tabs').querySelectorAll('button')).slice(0,3)
+ function tab(n){
+  tabs.forEach((b,i)=>{b.classList.toggle('current',i===n);b.setAttribute('aria-pressed',i===n)})
+  home.classList.toggle('chat',n===2)
+  $('board').hidden=n!==1
+  $('edit').hidden=n!==0
+  $('picker').hidden=true
+  grid.hidden=$('quick').hidden=n!==0
+  if(n===0)widgets()
+  $('more').hidden=n===2
+  $('historyHeading').firstChild.textContent=n===2?'Діалог':'Останні репліки'
+  $('clear').hidden=n!==2
+  if(n===2)$('q').focus()
+ }
+ tabs.forEach((b,i)=>b.onclick=()=>tab(i))
+ $('more').onclick=()=>tab(2)
+ $('capture').parentNode.append($('agent').parentNode)
+ const bar=$('mode').parentNode
+ bar.classList.add('tools')
+ $('historyHeading').append($('clear'))
+ bar.append($('mode'),$('timer'),$('stop'),$('wake'),$('capture'),$('retryAudio'),$('remove'))
+ const volume=document.createElement('label')
+ volume.className='row volume'
+ volume.innerHTML='Голос <input aria-label="Гучність голосу" type="range" min="0" max="100"><output></output>'
+ const slider=volume.querySelector('input')
+ slider.value=Math.round((cfg.volume??1)*100)
+ slider.oninput=()=>{cfg.volume=slider.value/100;volume.lastChild.textContent=slider.value+'%';if(sound)sound.volume=cfg.volume}
+ slider.onchange=save;slider.oninput()
+ $('switches').after(volume)
+ $('speak').addEventListener('change',()=>{$('switches').firstChild.textContent=cfg.speak?'Звук увімкнено':'Звук вимкнено';if(!cfg.speak)cut()})
+ const status=document.createElement('small');status.id='liveStatus';status.role='status'
+ $('tabs').querySelector('.grow').after(status)
+ const sync=()=>{status.textContent=$('status').textContent;status.classList.toggle('listening',looping)}
+ new MutationObserver(sync).observe($('status'),{childList:true});sync()
+ cfg.pins??=['calc','notepad','files','play']
+ function renderPins(){
+  const options=new Map(Object.keys(actions).map(k=>[k,actionName(k)]))
+  for(const macro of Object.keys(cfg.macros))options.set('@'+macro,macro)
+  $('choice').replaceChildren(...Array.from(options,([k,v])=>new Option(v,k)))
+  $('pins').replaceChildren()
+  for(const key of cfg.pins){
+   if(!options.has(key))continue
+   const row=document.createElement('div');row.className='row'
+   let name=options.get(key)
+   let b=btn('pins',name,()=>{if(!$('agent').checked&&!screenData)run(key.startsWith('@')?key.slice(1):actions[key].split('|')[0]);else fail('Спочатку зніми вкладення або вимкни створення сценарію.')})
+   b.className='grow'
+   let rm=btn('pins','×',()=>{cfg.pins=cfg.pins.filter(k=>k!==key);renderPins();save()})
+   rm.setAttribute('aria-label','Відкріпити '+name)
+   row.append(b,rm);$('pins').append(row)
+  }
+ }
+ $('pin').onclick=()=>{let k=$('choice').value;if(k&&!cfg.pins.includes(k)){cfg.pins.push(k);renderPins();save()}}
+ new MutationObserver(renderPins).observe($('custom'),{childList:true})
+ renderPins();tab(0)
+ const calibration=document.createElement('div')
+ calibration.className='row'
+ calibration.innerHTML='<button id="calibrate">Виміряти шум</button><button id="autoNoise">Автоматично</button><small id="noiseInfo"></small>'
+ $('audioInfo').after(calibration)
+ const noiseInfo=()=>{$('noiseInfo').textContent=cfg.floor?'Поріг · '+Math.round(20*Math.log10(cfg.floor))+' дБ':'Автоматична чутливість'}
+ noiseInfo()
+ $('autoNoise').onclick=()=>{delete cfg.floor;noiseInfo();save()}
+ $('calibrate').onclick=async()=>{
+  if(looping)return fail('Спочатку зупини прослуховування.')
+  let stream,ctx
+  try{
+   $('calibrate').disabled=$('autoNoise').disabled=true
+   cut();stream=await audioDevices.openMic();ctx=new AudioContext();await ctx.resume()
+   let node=ctx.createAnalyser(),samples=new Float32Array(node.fftSize),levels=[]
+   ctx.createMediaStreamSource(stream).connect(node)
+   $('noiseInfo').textContent='Зачекай 3 секунди в тиші…'
+   for(let i=0;i<30;i++){
+    await new Promise(r=>setTimeout(r,100));node.getFloatTimeDomainData(samples)
+    levels.push(Math.sqrt(samples.reduce((s,x)=>s+x*x,0)/samples.length))
+   }
+   let floor=levels.sort((a,b)=>a-b)[23]
+   if(!floor)throw Error('Мікрофон не отримує сигналу.')
+   cfg.floor=Math.max(.003,Math.min(.06,floor*2.8));save()
+  }catch(e){fail(e)}finally{
+   stream?.getTracks().forEach(t=>t.stop());ctx?.close()
+   $('calibrate').disabled=$('autoNoise').disabled=false;noiseInfo()
+  }
+ }
+}

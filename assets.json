@@ -1,0 +1,137 @@
+{
+  "ll.zip": {
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12948/llama-b12948-bin-win-cpu-x64.zip",
+    "output": "Models/llama/",
+    "sha256": "44f151f8bce9b3915fb7a0fa557f22c4498b7c1f307ab94e10910e25a9cddcd1"
+  },
+  "w.zip": {
+    "url": "https://github.com/ggml-org/whisper.cpp/releases/download/v1.7.6/whisper-bin-x64.zip",
+    "output": "Speech/whisper/",
+    "sha256": "0d2eca299c248f965bd0341bcb219db4b433c7f0c0ce2200d4df85765e8156a9"
+  },
+  "p.zip": {
+    "url": "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip",
+    "output": "Speech/",
+    "sha256": "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea"
+  },
+  "model.gguf": {
+    "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    "output": "Models/chat.gguf",
+    "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+  },
+  "base.bin": {
+    "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+    "output": "Speech/base.bin",
+    "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+  },
+  "small.bin": {
+    "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+    "output": "Speech/small.bin",
+    "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+  },
+  "voice.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium.onnx",
+    "output": "Speech/voice.onnx",
+    "sha256": "7920419ac5f6fd8b6450520f24b52ed5a319cb53dd018fbcd71c9e079cbac84f"
+  },
+  "voice.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium.onnx.json",
+    "output": "Speech/voice.onnx.json",
+    "sha256": "4e96e72917ca9b94edc77d6ccfee03a73f450ba2fc1ca93c2e562bc014e5aa55"
+  },
+  "voicecard": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/uk/uk_UA/ukrainian_tts/medium/MODEL_CARD",
+    "output": "Licenses/uk_UA-ukrainian_tts-medium.txt",
+    "sha256": "ce09d0c9d1d90cdc98d1ea8a4ecbdeb5e937d44593876e4194302c5eabbaad9d"
+  },
+  "en_US-ryan-low.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/low/en_US-ryan-low.onnx",
+    "output": "Speech/en_US-ryan-low.onnx",
+    "sha256": "8d21a085cc4c0010f1f3e91d5008c8691277ccfa744eb0d747becd33a3444baf"
+  },
+  "en_US-ryan-low.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/low/en_US-ryan-low.onnx.json",
+    "output": "Speech/en_US-ryan-low.onnx.json",
+    "sha256": "b27147e56b0525962609f82f58171f4618cbf17c6fb043d7d724ff28cc4aed60"
+  },
+  "en_US-ryan-lowcard": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/low/MODEL_CARD",
+    "output": "Licenses/en_US-ryan-low.txt",
+    "sha256": "82409c9c68863650e407a89dcebfc946afd992203593f0e4af234bce83c4144d"
+  },
+  "en_US-kathleen-low.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/kathleen/low/en_US-kathleen-low.onnx",
+    "output": "Speech/en_US-kathleen-low.onnx",
+    "sha256": "87adf17f5326bc0782282147a8b9788406236245f0f9b0e68dacb651bc1de8b6"
+  },
+  "en_US-kathleen-low.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/kathleen/low/en_US-kathleen-low.onnx.json",
+    "output": "Speech/en_US-kathleen-low.onnx.json",
+    "sha256": "39ebab88416edce0f63781754651788620cb97b9bb73ddf3c01f28e29a648feb"
+  },
+  "en_US-kathleen-lowcard": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/kathleen/low/MODEL_CARD",
+    "output": "Licenses/en_US-kathleen-low.txt",
+    "sha256": "a1b189f4ef14800ce46e85752daf6ef1bc9d3f0d9ac876065dcd8518e7d3e680"
+  },
+  "ru_RU-natasha-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/natasha/medium/ru_RU-natasha-medium.onnx",
+    "output": "Speech/ru_RU-natasha-medium.onnx",
+    "sha256": "e8b6fda373e043e0e45d806c92eb782aec3b92e7c04633f44eecde6cd9538b7e"
+  },
+  "ru_RU-natasha-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/natasha/medium/ru_RU-natasha-medium.onnx.json",
+    "output": "Speech/ru_RU-natasha-medium.onnx.json",
+    "sha256": "f3d579337ceba34873c7ef473c522eb83d00587e09863b7991afdc886846e64c"
+  },
+  "ru_RU-natasha-mediumcard": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/natasha/medium/MODEL_CARD",
+    "output": "Licenses/ru_RU-natasha-medium.txt",
+    "sha256": "eea51aef83f0028269e885d3552bbfcbcfa89426b2ee7f4fd39a322c568cc5a6"
+  },
+  "ru_RU-dmitri-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
+    "output": "Speech/ru_RU-dmitri-medium.onnx",
+    "sha256": "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a"
+  },
+  "ru_RU-dmitri-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json",
+    "output": "Speech/ru_RU-dmitri-medium.onnx.json",
+    "sha256": "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09"
+  },
+  "ru_RU-dmitri-mediumcard": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/MODEL_CARD",
+    "output": "Licenses/ru_RU-dmitri-medium.txt",
+    "sha256": "4da875aca6642bd96f0327705e874cbbcc44bc1790ee1d08b3fc0eb266523e5d"
+  },
+  "whisper.txt": {
+    "url": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.7.6/LICENSE",
+    "output": "Licenses/whisper.txt",
+    "sha256": "e562a2ddfaf8280537795ac5ecd34e3012b6582a147ef69ba6a6a5c08c84757d"
+  },
+  "piper.txt": {
+    "url": "https://raw.githubusercontent.com/rhasspy/piper/master/LICENSE.md",
+    "output": "Licenses/piper.txt",
+    "sha256": "4cd71dece7037f1d6d93cce7570c57ab75ea9ac566fd4990be2f3ab08d15b47f"
+  },
+  "llama.txt": {
+    "url": "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12948/LICENSE",
+    "output": "Licenses/llama.txt",
+    "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+  },
+  "espeak.txt": {
+    "url": "https://raw.githubusercontent.com/espeak-ng/espeak-ng/master/COPYING",
+    "output": "Licenses/espeak.txt",
+    "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+  },
+  "onnx.txt": {
+    "url": "https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE",
+    "output": "Licenses/onnx.txt",
+    "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+  },
+  "qwen.txt": {
+    "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/LICENSE",
+    "output": "Licenses/qwen.txt",
+    "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+  }
+}

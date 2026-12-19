@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "3.1.1"
+const version = "3.2.0"
 const repoName = "verziqp-ops/jarvise"
 
 type release struct {
@@ -47,7 +47,7 @@ var updateLock sync.Mutex
 func update(x Input) (string, error) {
 	updateLock.Lock()
 	defer updateLock.Unlock()
-	client := http.Client{Timeout: time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	client := http.Client{Timeout: 45 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 5 || req.URL.Scheme != "https" || !(req.URL.Hostname() == "github.com" || strings.HasSuffix(req.URL.Hostname(), ".githubusercontent.com")) {
 			return fmt.Errorf("Неперевірене джерело")
 		}
@@ -72,7 +72,7 @@ func update(x Input) (string, error) {
 		return "", nil
 	}
 	for _, a := range v.Assets {
-		if a.Name != "Jarvis.exe" || a.URL != "https://github.com/"+repoName+"/releases/download/"+v.Tag+"/Jarvis.exe" || !strings.HasPrefix(a.Digest, "sha256:") || a.Size < 1000000 || a.Size > 64<<20 {
+		if a.Name != "Jarvis.exe" || a.URL != "https://github.com/"+repoName+"/releases/download/"+v.Tag+"/Jarvis.exe" || !strings.HasPrefix(a.Digest, "sha256:") || a.Size < 1000000 || a.Size > 1800<<20 || (payloadSize != "" && a.Size < 500<<20) {
 			continue
 		}
 		if x.Text == "" {

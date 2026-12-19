@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -135,7 +136,7 @@ func api(x Input) (string, error) {
 	case "apps", "search", "launch", "noteFile":
 		return utility(x)
 	case "installed":
-		exists := func(path string) bool { _, e := os.Stat(path); return e == nil }
+		exists := func(path string) bool { _, e := os.Stat(resource(path)); return e == nil }
 		b, _ := json.Marshal(map[string]bool{"chat": exists("Models/chat.gguf") && exists("Models/llama/llama-server.exe"), "small": exists("Speech/small.bin")})
 		return string(b), nil
 	case "update":
@@ -184,7 +185,19 @@ func api(x Input) (string, error) {
 }
 func main() {
 	p, _ := os.Executable()
-	os.Chdir(filepath.Dir(p))
+	if e := setupRoot(p); e != nil {
+		bootFailure(e.Error())
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--verify-pack" {
+		prepare(p)
+		if bootError != "" {
+			fmt.Fprintln(os.Stderr, bootError)
+			os.Exit(1)
+		}
+		return
+	}
+	go prepare(p)
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		panic(e)
@@ -246,6 +259,24 @@ func main() {
 		var x Input
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 12<<20)).Decode(&x) != nil {
 			http.Error(w, "input", 400)
+			return
+		}
+		if x.Op == "boot" {
+			select {
+			case <-booted:
+				if bootError != "" {
+					http.Error(w, bootError, 500)
+					return
+				}
+				fmt.Fprint(w, 100)
+			default:
+				fmt.Fprint(w, atomic.LoadInt32(&progress))
+			}
+			return
+		}
+		<-booted
+		if bootError != "" {
+			http.Error(w, bootError, 500)
 			return
 		}
 		s, e := api(x)

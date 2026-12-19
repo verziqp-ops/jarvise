@@ -15,3 +15,7 @@ Documents/
 *.bin
 *.gguf
 *.onnx
+
+cache/
+dist/
+JarvisData/
