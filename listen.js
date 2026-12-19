@@ -120,7 +120,7 @@ async function captureSample(pcm,epoch){
 function recognize(pcm,mode=cfg.lang){
  const extra=cfg.lexicon.split(',').map(x=>x.trim()).filter(x=>!defaultWords.includes(x)&&!['Spotify','Google'].includes(x))
  const hints=(words()[0]+', відкрий. Джарвис, открой. Jarvis, open. Spotify, Google. '+[...new Set([...words().slice(1),...extra])].join(', ')).slice(0,270)
- return encode(wav(pcm)).then(media=>api('transcribe',{mode,quality:cfg.quality,text:hints,media}))
+ return encode(wav(pcm)).then(media=>api('transcribe',{mode,quality:(!dictate&&cfg.fastCommands!==false)?'base':cfg.quality,text:hints,media}))
 }
 function listenReady(){
  $('sensitivity').oninput=()=>{$('thresholdText').textContent=$('sensitivity').value+'%'}
