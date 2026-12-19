@@ -76,7 +76,7 @@ jobs:
           path: dist/Jarvis.exe
           compression-level: 0
           if-no-files-found: error
-          retention-days: 5
+          retention-days: 30
       - name: Publish updater executable for a version tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh

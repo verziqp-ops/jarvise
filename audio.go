@@ -95,7 +95,15 @@ func audio(x Input) (string, error) {
 		}
 		defer os.RemoveAll(dir)
 		wav, _ := filepath.Abs(filepath.Join(dir, "out.wav"))
-		cmd := exec.CommandContext(ctx, exe, "--model", model, "--speaker", v[2], "--length_scale", []string{"1.03", "0.96", "0.88", "1.13"}[x.Profile], "--output_file", wav)
+		config, e := piperConfig(model, dir)
+		if e != nil {
+			return "", fmt.Errorf("Piper config: %w", e)
+		}
+		args := []string{"--model", model, "--config", config, "--length_scale", []string{"1.03", "0.96", "0.88", "1.13"}[x.Profile], "--output_file", wav}
+		if name == "voice" {
+			args = append(args, "--speaker", v[2])
+		}
+		cmd := exec.CommandContext(ctx, exe, args...)
 		silent(cmd)
 		cmd.Dir = filepath.Dir(exe)
 		line := x.Text
@@ -104,8 +112,11 @@ func audio(x Input) (string, error) {
 			line = strings.ToLower(line)
 		}
 		cmd.Stdin = strings.NewReader(strings.Join(strings.Fields(line), " ") + "\n")
-		if cmd.Run() != nil {
-			return "", fmt.Errorf("Piper недоступний. Встанови локальний пакет у Speech")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			if os.Getenv("JARVIS_TEST_RUNTIME") != "" {
+				return "", fmt.Errorf("Piper: %w %s", err, output)
+			}
+			return "", fmt.Errorf("Piper · %s · %w", name, err)
 		}
 		if x.Mode == "reference" {
 			ref := fmt.Sprintf("Clips/ref-%d.wav", x.Profile)
@@ -233,4 +244,52 @@ func cloudTranscript(x Input) (string, error) {
 		return "", fmt.Errorf("OpenAI Speech · %d. Перевір доступ до gpt-transcribe", res.StatusCode)
 	}
 	return v.Text, nil
+}
+
+// The native Piper reader only accepts one Unicode code point per entry.
+// Preserve each individual sound and remove unsupported compound keys in a
+// per-request copy. The downloaded model and its settings stay untouched.
+func piperConfig(model, dir string) (string, error) {
+	src := model + ".json"
+	b, e := os.ReadFile(src)
+	if e != nil {
+		return "", e
+	}
+	var cfg map[string]json.RawMessage
+	if e = json.Unmarshal(b, &cfg); e != nil {
+		return "", e
+	}
+	var ids map[string][]int
+	if e = json.Unmarshal(cfg["phoneme_id_map"], &ids); e != nil {
+		return "", e
+	}
+	changed := false
+	for key := range ids {
+		if len([]rune(key)) == 1 {
+			continue
+		}
+		for _, r := range key {
+			if len(ids[string(r)]) == 0 {
+				return "", fmt.Errorf("Missing phoneme %q", r)
+			}
+		}
+		delete(ids, key)
+		changed = true
+	}
+	if !changed {
+		return src, nil
+	}
+	cfg["phoneme_id_map"], e = json.Marshal(ids)
+	if e != nil {
+		return "", e
+	}
+	b, e = json.Marshal(cfg)
+	if e != nil {
+		return "", e
+	}
+	target, e := filepath.Abs(filepath.Join(dir, "voice.json"))
+	if e != nil {
+		return "", e
+	}
+	return target, os.WriteFile(target, b, 0600)
 }

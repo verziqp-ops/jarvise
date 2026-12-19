@@ -69,6 +69,9 @@ function isNegative(s){return /(^| )(не|нет|ні|not|never|dont|don't|don�
 function localText(uk,ru,en){return cfg.reply==='ru'?ru:cfg.reply==='en'?en:uk}
 async function intent(raw){
  let s=norm(raw)
+ if(['план на сьогодні','план на сегодня','план дня','ранкове зведення','утренняя сводка','daily briefing','my day'].includes(s))return dailyBrief()
+ const task=raw.trim().match(/^(?:додай справу|додай завдання|добавь задачу|add (?:a )?task)[: ,]+(.+)/i)
+ if(task&&task[1].trim())return addEntry('task',task[1])
  if(!s||isNegative(s)||/^(як |how |що |что |what |как |почему |why |чому )/.test(s))return
  if(/^(скажи |подскажи |скажи мені |please )?(яка зараз година|сколько времени|сколько сейчас времени|which time|what time is it|який час|котра зараз година|который час)$/.test(s))return new Date().toLocaleTimeString(locale())
  if(/^(сьогоднішня дата|дата|сегодняшняя дата|today.s date|date)$/.test(s))return new Date().toLocaleDateString(locale(),{dateStyle:'full'})
@@ -102,7 +105,7 @@ function scheduleMacros(){
  render();event('start');window.addEventListener('online',()=>event('online'));window.addEventListener('offline',()=>event('offline'));setInterval(()=>event('time'),10000)
 }
 function suggest(s){
- if(!s||isNegative(s)||/[?]/.test(s)||/(що|что|как |чому |how |what |why |закр|close|знайди|найд|search|or |або|или )/.test(s))return null
+ if(!s||isNegative(s)||/[?]/.test(s)||/(що|что|как |чому |how |what |why |закр|close|знайди|найд|search|\bor |або|или )/.test(s))return null
  let words=s.toLowerCase().replace(/[^a-zа-яіїєґё0-9 ]/giu,' ').split(/\s+/).filter(Boolean)
  if(words.length>9)return null
  let keys=Object.keys(meanings).filter(k=>meanings[k].split('|').some(w=>w.length>=5&&(' '+words.join(' ')+' ').includes(' '+w+' ')))
@@ -130,6 +133,7 @@ async function boot(){
  }
 }
 function workspace(){
+ setupDaily()
  const home=document.querySelector('section'),grid=home.querySelector('.widgets')
  const icons=[
  'M3 10 12 3 21 10V21H15V14H9V21H3Z',
@@ -165,11 +169,13 @@ function workspace(){
   el.append(input,' '+label);$('picker').append(el)
  }
  $('edit').onclick=()=>{$('picker').hidden=!$('picker').hidden}
- const tabs=Array.from($('tabs').querySelectorAll('button')).slice(0,3)
+ const tabs=Array.from($('tabs').querySelectorAll('button')).slice(0,4)
  function tab(n){
   tabs.forEach((b,i)=>{b.classList.toggle('current',i===n);b.setAttribute('aria-pressed',i===n)})
   home.classList.toggle('chat',n===2)
   $('board').hidden=n!==1
+  $('daily').hidden=n!==3
+  if(n===3)renderDaily()
   $('edit').hidden=n!==0
   $('picker').hidden=true
   grid.hidden=$('quick').hidden=n!==0
@@ -247,4 +253,82 @@ function workspace(){
    $('calibrate').disabled=$('autoNoise').disabled=false;noiseInfo()
   }
  }
+}
+
+function dayKey(offset=0){
+ const d=new Date()
+ d.setDate(d.getDate()+offset)
+ return [d.getFullYear(),d.getMonth()+1,d.getDate()].join('-')
+}
+function todayAgenda(){
+ const today=new Date().toDateString()
+ return cfg.events.filter(e=>new Date(e.time).toDateString()===today).sort((a,b)=>a.time-b.time)
+}
+function dailyBrief(){
+ const tasks=cfg.tasks.filter(t=>!t.done),events=todayAgenda()
+ const pending=cfg.habits.filter(h=>!h.days.includes(dayKey()))
+ const lines=[new Date().toLocaleDateString(locale(),{weekday:'long',day:'numeric',month:'long'})]
+ if(!tasks.length&&!events.length&&!pending.length)lines.push(localText('На сьогодні все виконано','На сегодня всё выполнено','All clear for today'))
+ if(events.length)lines.push(localText('Далі о ','Дальше в ','Next at ')+new Date(events[0].time).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'})+' '+events[0].title)
+ if(tasks.length)lines.push(localText('Залишилося справ','Осталось дел','Tasks remaining')+' — '+tasks.length+'. '+tasks.slice(0,3).map(t=>t.name).join(', '))
+ if(pending.length)lines.push(localText('Звички','Привычки','Habits')+' — '+pending.slice(0,3).map(h=>h.name).join(', '))
+ return lines.join('. ')+'.'
+}
+function addEntry(type,value){
+ let list=cfg[type+'s'],name=value.trim()
+ if(!name||name.length>300||list.length>=100)throw Error('Введи до 300 символів. У списку може бути до 100 записів.')
+ list.push(type==='task'?{name,done:false}:type==='habit'?{name,days:[]}:name)
+ save();draw();return phrase('done')
+}
+function renderDaily(){
+ $('briefText').textContent=dailyBrief()
+ $('agenda').replaceChildren()
+ for(const e of todayAgenda()){
+  const line=document.createElement('p')
+  line.textContent=new Date(e.time).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'})+'   '+e.title
+  $('agenda').append(line)
+ }
+ for(let type of ['task','habit','note']){
+  const list=cfg[type+'s'],target=type+'List'
+  $(target).replaceChildren()
+  list.forEach((item,index)=>{
+   const row=document.createElement('div'),label=document.createElement('label')
+   row.className='row entry';label.className='grow'
+   if(type==='note')label.textContent=item
+   else{
+    const check=document.createElement('input')
+    check.type='checkbox'
+    check.checked=type==='task'?item.done:item.days.includes(dayKey())
+    check.onchange=()=>{
+     if(type==='task')item.done=check.checked
+     else item.days=check.checked?[...item.days,dayKey()].slice(-366):item.days.filter(d=>d!==dayKey())
+     save();renderDaily()
+    }
+    label.append(check,' '+item.name)
+    if(type==='habit'){
+     let start=check.checked?0:1,n=0
+     const days=new Set(item.days)
+     while(days.has(dayKey(-start-n)))n++
+     let streak=document.createElement('small');streak.textContent='  ·  Днів поспіль — '+n
+     label.append(streak)
+    }
+   }
+   const rm=btn(target,'×',()=>{if(confirm('Видалити цей запис?')){list.splice(index,1);save();draw()}})
+   rm.setAttribute('aria-label','Видалити запис')
+   row.append(label,rm);$(target).append(row)
+  })
+ }
+}
+function setupDaily(){
+ cfg.tasks??=[];cfg.habits??=[]
+ for(const kind of ['note','task','habit']){
+  $(kind+'Form').onsubmit=e=>{
+   e.preventDefault()
+   try{let input=$(kind+'Name');addEntry(kind,input.value);input.value='';$('err').textContent=''}catch(e){fail(e)}
+  }
+ }
+ $('brief').onclick=()=>speak(dailyBrief().slice(0,1200))
+ let last=dayKey()
+ setInterval(()=>{if(last!==dayKey()){last=dayKey();renderDaily()}},15000)
+ new MutationObserver(renderDaily).observe($('events'),{childList:true})
 }

@@ -54,6 +54,7 @@ $('wake').onclick=async()=>{
  if(!hit&&Date.now()>armed&&!dictate){$('status').textContent='Слухаю · скажи «Джарвіс»';return}
  lastAudio=recording;$('retryAudio').hidden=false;clearTimeout(eraseTimer);eraseTimer=setTimeout(()=>{lastAudio=null;$('retryAudio').hidden=true},45000)
  let cmd=hit?text.slice(hit[0].length):text
+ if(cmd){const heard=$('heard');heard.hidden=false;heard.textContent='Почув · '+text}
  if(!cmd){armed=Date.now()+7000;$('status').textContent='Слухаю команду · 7 с';return}
  armed=0;if(dictate){dictate=false;halt()};cmd=correctTerms(cmd);$('q').value=cmd
  if(cfg.autoRun&&!screenData&&!$('agent').checked&&cfg.mode!=='cloud'){if(!busy)$('q').value='';await run(cmd)}

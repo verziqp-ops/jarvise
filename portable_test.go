@@ -91,7 +91,9 @@ func TestEngines(t *testing.T) {
 	}{
 		{"uk", "Джарвіс, відкрий калькулятор, будь ласка.", 0},
 		{"ru", "Поставь таймер на пять минут.", 1},
+		{"ru", "Джарвис, открой блокнот.", 0},
 		{"en", "Please open the calculator on my computer.", 2},
+		{"en", "Open the calculator.", 0},
 	}
 	for _, s := range samples {
 		raw, e := audio(Input{Op: "speech", Text: s.phrase, Language: s.lang, Profile: s.profile, Mode: "piper"})
@@ -120,7 +122,7 @@ func TestEngines(t *testing.T) {
 		u.PutUint32(dst[24:], 16000)
 		u.PutUint32(dst[28:], 32000)
 		u.PutUint32(dst[40:], uint32(len(dst)-44))
-		text, e := transcribe(Input{Quality: "small", Mode: "auto", Media: base64.StdEncoding.EncodeToString(dst)})
+		text, e := transcribe(Input{Quality: "small", Mode: "auto", Text: "Джарвіс, Джарвис, Jarvis, Discord, YouTube, Spotify, Google, Windows", Media: base64.StdEncoding.EncodeToString(dst)})
 		if e != nil || text == "" {
 			t.Fatal(s.lang, e, "empty transcript")
 		}
@@ -131,4 +133,25 @@ func TestEngines(t *testing.T) {
 		t.Fatal("Qwen", e)
 	}
 	t.Log("Qwen:", reply)
+}
+
+func TestPiperConfig(t *testing.T) {
+	dir := t.TempDir()
+	model := filepath.Join(dir, "model.onnx")
+	original := []byte(`{"num_speakers":1,"phoneme_id_map":{"a":[14],"ɪ":[74],"aɪ":[99]}}`)
+	if e := os.WriteFile(model+".json", original, 0600); e != nil {
+		t.Fatal(e)
+	}
+	path, e := piperConfig(model, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	fixed, e := os.ReadFile(path)
+	if e != nil || !bytes.Contains(fixed, []byte(`"ɪ":[74]`)) || bytes.Contains(fixed, []byte("aɪ")) {
+		t.Fatal("incompatible map")
+	}
+	src, _ := os.ReadFile(model + ".json")
+	if !bytes.Equal(src, original) {
+		t.Fatal("model was changed")
+	}
 }

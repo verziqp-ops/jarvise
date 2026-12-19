@@ -57,3 +57,7 @@ section:not(.chat) #log div:nth-child(n+3){display:none}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 aside button{flex-shrink:0}
 @media(max-width:740px){aside span{display:none}aside button{padding:10px}aside button svg{width:18px;height:18px}aside{gap:1px}main,.grid>*{min-width:0}input,button,select{max-width:100%}label{overflow-wrap:anywhere}#mode{max-width:100%}}
+#daily .box{min-width:0}#daily h2{margin-top:0}#daily .row h2{margin:0}
+.entry{margin-top:9px;border-top:1px solid var(--line);padding-top:7px}.entry label{margin:0;overflow-wrap:anywhere}.entry button{padding:5px 10px;background:transparent}
+.entry label:has(:checked){text-decoration:line-through;opacity:.75}
+@media(max-width:890px){#tabs{gap:10px;flex-wrap:wrap}#tabs .grow{display:none}#tabs #edit{margin-left:auto}}
