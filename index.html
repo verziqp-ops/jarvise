@@ -83,7 +83,9 @@ $('custom').replaceChildren();Object.entries(cfg.macros).forEach(([k,v])=>{let p
 function log(name,s){let el=document.createElement('div'),a=document.createElement('small');a.textContent=name+'  ·  '+new Date().toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'});el.append(a,s);$('log').prepend(el)}
 async function answer(text,skip=false){
 const draft=$('agent').checked,job=++runID;let s=screenData||draft?'':norm(text),p=profiles[cfg.p],done=phrase('done')
-if(!draft&&!screenData&&!skip){
+ if(!draft&&!screenData&&!skip){
+ const webChain=s.match(/^(?:відкрий|открой|open|запусти)\s+(?:гугл|google)\s+(?:і|и|and|а потім|потом|then)\s+(?:знайди|пошукай|найди|search|find)\s+(.+)/i)
+ if(webChain){await api('search',{mode:'web',text:webChain[1]});return localText('Відкриваю Google і шукаю '+webChain[1],'Открываю Google и ищу '+webChain[1],'Opening Google and searching for '+webChain[1])}
  const chain=directChain(text)
  if(chain)return perform(chain,job)
 }
