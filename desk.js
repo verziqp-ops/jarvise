@@ -41,7 +41,14 @@ function natural(text){
  }
  return results.join(', ')
 }
-$('saveRef').onclick=async()=>{try{let f=$('ref').files[0];if(!f||f.size>6291456)throw Error('WAV до 6 МБ');if(!confirm('Зберегти зразок для '+profiles[cfg.p][0]+' замість попереднього?'))return;await api('reference',{text:'ref',profile:cfg.p,media:await encode(f)});$('clipInfo').textContent='Зразок збережено';$('ref').value=''}catch(e){fail(e)}}
+$('ref').accept='audio/*,.mp3,.m4a,.wav'
+async function referenceWav(file){
+ let data=await file.arrayBuffer(),ctx=new (window.AudioContext||window.webkitAudioContext)(),buf=await ctx.decodeAudioData(data)
+ let rate=22050,len=Math.ceil(buf.duration*rate),out=ctx.createBuffer(1,len,rate),ch=out.getChannelData(0)
+ for(let i=0;i<len;i++){let p=i*buf.sampleRate/rate,a=Math.floor(p),b=Math.min(a+1,buf.length-1),v=0;for(let c=0;c<buf.numberOfChannels;c++){let x=buf.getChannelData(c);v+=x[a]*(1-(p-a))+x[b]*(p-a)}ch[i]=v/buf.numberOfChannels}
+ let wav=new ArrayBuffer(44+len*2),v=new DataView(wav);let w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};w(0,'RIFF');v.setUint32(4,36+len*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,len*2,true);for(let i=0;i<len;i++)v.setInt16(44+i*2,Math.max(-1,Math.min(1,ch[i]))*32767,true);await ctx.close();return new Blob([wav],{type:'audio/wav'})
+}
+$('saveRef').onclick=async()=>{try{let f=$('ref').files[0];if(!f||f.size>12582912)throw Error('Аудіо до 12 МБ');if(!confirm('Зберегти зразок для '+profiles[cfg.p][0]+' замість попереднього?'))return;let wav=await referenceWav(f);await api('reference',{text:'ref',profile:cfg.p,media:await encode(wav)});$('clipInfo').textContent='Голос збережено';$('ref').value=''}catch(e){fail(e)}}
 function dashboard(){
  const filter=document.createElement('input');filter.placeholder='Знайти дію…';filter.style.margin='0 0 12px';$('actions').before(filter);filter.oninput=()=>{let q=filter.value.toLowerCase();Array.from($('actions').children).forEach((b,i)=>b.hidden=!Object.values(actions)[i].toLowerCase().includes(q))}
  if(cfg.checkStart)checkUpdates(false)
