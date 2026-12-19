@@ -133,5 +133,20 @@
     "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/LICENSE",
     "output": "Licenses/qwen.txt",
     "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+  },
+  "ort.tgz": {
+    "url": "https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.17.3.tgz",
+    "output": "Voice/",
+    "sha256": "030e82b5f637a4246d83597a011822353b7f7db683958c27c12f9d33643879bd"
+  },
+  "speaker.onnx": {
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+    "output": "Voice/speaker.onnx",
+    "sha256": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
+  },
+  "3D-Speaker.txt": {
+    "url": "https://raw.githubusercontent.com/modelscope/3D-Speaker/main/LICENSE",
+    "output": "Licenses/3D-Speaker.txt",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   }
 }

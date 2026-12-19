@@ -23,6 +23,12 @@ var qr string
 //go:embed studio.js
 var studio string
 
+//go:embed speaker.js
+var speakerJS string
+
+//go:embed listen.js
+var listenJS string
+
 //go:embed desk.js
 var desk string
 
@@ -100,13 +106,11 @@ func action(s string) error {
 	if keys, ok := shortcuts[s]; ok {
 		return chord(keys...)
 	}
+	if s == "spotify" {
+		return openSpotify()
+	}
 	if dest, ok := destinations[s]; ok {
-		proc := exec.Command(filepath.Join(root, "rundll32.exe"), "url.dll,FileProtocolHandler", dest)
-		if err := proc.Start(); err != nil {
-			return err
-		}
-		go proc.Wait()
-		return nil
+		return openTarget(dest)
 	}
 	switch s {
 	case "wait1", "wait3", "wait5":
@@ -118,7 +122,7 @@ func action(s string) error {
 		c = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"))
 	case "youtube", "google", "discord", "settings", "shot":
 		u := map[string]string{"youtube": "https://youtube.com", "google": "https://google.com", "discord": "https://discord.com/app", "settings": "ms-settings:", "shot": "ms-screenclip:"}[s]
-		c = exec.Command(filepath.Join(root, "rundll32.exe"), "url.dll,FileProtocolHandler", u)
+		return openTarget(u)
 	case "up", "down", "mute", "play", "next", "prev":
 		k := map[string]int{"up": 175, "down": 174, "mute": 173, "play": 179, "next": 176, "prev": 177}[s]
 		return media(k)
@@ -225,6 +229,24 @@ func main() {
 		if r.URL.Path == "/link.js" {
 			w.Header().Set("Content-Type", "text/javascript")
 			io.WriteString(w, linkJS)
+			return
+		}
+		switch r.URL.Path {
+		case "/Voice/ort.wasm.min.js", "/Voice/ort-wasm-simd.wasm", "/Voice/speaker.onnx":
+			<-booted
+			if bootError != "" {
+				http.Error(w, bootError, 500)
+				return
+			}
+			http.ServeFile(w, r, resource(r.URL.Path[1:]))
+			return
+		case "/speaker.js", "/listen.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			if r.URL.Path == "/speaker.js" {
+				io.WriteString(w, speakerJS)
+			} else {
+				io.WriteString(w, listenJS)
+			}
 			return
 		}
 		if r.URL.Path == "/desk.js" {

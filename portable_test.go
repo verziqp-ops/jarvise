@@ -69,7 +69,7 @@ func TestPackedBinary(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for _, p := range []string{"Speech/whisper/whisper-cli.exe", "Speech/piper/piper.exe", "Models/llama/llama-server.exe", "Models/chat.gguf", "Speech/voice.onnx", "Speech/small.bin", "Speech/base.bin"} {
+	for _, p := range []string{"Speech/whisper/whisper-cli.exe", "Speech/piper/piper.exe", "Models/llama/llama-server.exe", "Models/chat.gguf", "Speech/voice.onnx", "Speech/small.bin", "Speech/base.bin", "Voice/speaker.onnx", "Voice/ort.wasm.min.js", "Voice/ort-wasm-simd.wasm"} {
 		if _, e := os.Stat(filepath.Join(dest, p)); e != nil {
 			t.Error(e)
 		}
@@ -90,6 +90,7 @@ func TestEngines(t *testing.T) {
 		profile      int
 	}{
 		{"uk", "Джарвіс, відкрий калькулятор, будь ласка.", 0},
+		{"uk", "Джарвіс, відкрий Spotify і потім відкрий Google.", 0},
 		{"ru", "Поставь таймер на пять минут.", 1},
 		{"ru", "Джарвис, открой блокнот.", 0},
 		{"en", "Please open the calculator on my computer.", 2},
@@ -122,7 +123,7 @@ func TestEngines(t *testing.T) {
 		u.PutUint32(dst[24:], 16000)
 		u.PutUint32(dst[28:], 32000)
 		u.PutUint32(dst[40:], uint32(len(dst)-44))
-		text, e := transcribe(Input{Quality: "small", Mode: "auto", Text: "Джарвіс, Джарвис, Jarvis, Discord, YouTube, Spotify, Google, Windows", Media: base64.StdEncoding.EncodeToString(dst)})
+		text, e := transcribe(Input{Quality: "small", Mode: "auto", Text: "Джарвіс, відкрий. Джарвис, открой. Jarvis, open. Spotify, Google. Джарвис, Jarvis, Discord, YouTube, Windows", Media: base64.StdEncoding.EncodeToString(dst)})
 		if e != nil || text == "" {
 			t.Fatal(s.lang, e, "empty transcript")
 		}

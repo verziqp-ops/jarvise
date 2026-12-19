@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "3.2.0"
+const version = "3.3.0"
 const repoName = "verziqp-ops/jarvise"
 
 type release struct {

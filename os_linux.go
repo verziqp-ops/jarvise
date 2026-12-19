@@ -11,3 +11,6 @@ func input(x Input) error     { return errors.New("Windows only") }
 func chord(keys ...int) error { return errors.New("Windows only") }
 
 func bootFailure(s string) { panic(s) }
+
+func openTarget(string) error { return errors.New("Windows only") }
+func openSpotify() error      { return errors.New("Windows only") }

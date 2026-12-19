@@ -1,13 +1,13 @@
 let sound=null,sequence=0,screenData='',micStream,context,looping=false
-function cut(){sequence++;sound?.pause();window.speechSynthesis?.cancel()}
+function cut(){syntheticSpeech=false;sequence++;sound?.pause();window.speechSynthesis?.cancel()}
 async function speak(text){
- cut();let n=sequence
+ cut();let n=sequence;syntheticSpeech=true
  try{let mode=cfg.tts||'recordings'
  let data=await api('speech',{text,mode,language:cfg.reply,profile:cfg.p,key:mode==='openai'?$('key').value:''})
  if(n!==sequence)return
  if(!data){if(cfg.outputDevice?.id)throw Error('Голоси браузера використовують вихід Windows. Для вибраного пристрою обери Piper, VoiceLab або OpenAI.');return systemSpeak(text)}
  sound=new Audio('data:audio/'+(data.startsWith('UklG')?'wav':'mpeg')+';base64,'+data);if(mode==='piper'&&cfg.p>0){sound.preservesPitch=false;sound.playbackRate=[1,1.02,1.1,.94][cfg.p]}sound.volume=cfg.volume??1;const player=sound;await audioDevices.route(player);if(n===sequence)await player.play()
- }catch(e){fail(e)}
+ }catch(e){fail(e)}finally{if(n===sequence)syntheticSpeech=false}
 }
 function encode(blob){return new Promise((ok,no)=>{let f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(blob)})}
 $('clipAdd').onclick=async()=>{try{let file=$('clip').files[0];if(!file||file.size>6*1024*1024)throw Error('Вибери WAV або MP3 до 6 МБ')
@@ -30,38 +30,6 @@ function wav(samples){
  for(let [i,t] of [[20,1],[22,1],[32,2],[34,16]])d.setUint16(i,t,true)
  for(let i=0;i<samples.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,samples[i]))*32767,true)
  return new Blob([b],{type:'audio/wav'})
-}
-let dictate=false,lastAudio=null,eraseTimer;function halt(){dictate=false;looping=false;document.body.style.setProperty('--level',0);$('inputLevel').value=$('meter').value=0;$('wave').classList.remove('live');micStream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')context.close();$('wake').textContent='Слухати «Джарвіс»';$('status').textContent='Мікрофон вимкнено'}
-$('wake').onclick=async()=>{
- if(looping){dictate=false;return halt()}
- try{
- micStream=await audioDevices.openMic()
- context=new AudioContext({sampleRate:16000});if(context.sampleRate!==16000)throw Error('Не підтримується частота 16 кГц')
- let node=context.createScriptProcessor(2048,1,1),src=context.createMediaStreamSource(micStream)
- let buf=[],silence=0,on=false,processing=false,armed=0,session=context,noise=.002
- looping=true;$('wave').classList.add('live');$('wake').textContent='Вимкнути мікрофон';$('status').textContent=dictate?'Слухаю одну фразу…':'Слухаю локально · Whisper'
- node.onaudioprocess=async e=>{
- if(!looping||session!==context||processing||busy||sound&&!sound.paused||window.speechSynthesis?.speaking)return
- let a=e.inputBuffer.getChannelData(0),power=Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length)
- if(!on&&power<.02)noise=noise*.94+power*.06; $('meter').value=$('inputLevel').value=Math.min(1,power*9);document.body.style.setProperty('--level',Math.min(1,power*9));if(power>Math.max(cfg.floor??.006,Math.min(.034,noise*2.7))){on=true;silence=0}else silence++
- buf.push(...a);if(!on){if(buf.length>4096)buf.splice(0,2048);return}
- if(silence<7&&buf.length<400000)return
- processing=true;let recording=wav(buf);buf=[];on=false;silence=0
- try{
- $('status').textContent='Розпізнаю…';let text=await api('transcribe',{mode:cfg.lang,quality:cfg.quality,text:cfg.lexicon,media:await encode(recording)})
- if(!looping||session!==context)return
- let hit=wakeMatch(text)
- if(!hit&&Date.now()>armed&&!dictate){$('status').textContent='Слухаю · скажи «Джарвіс»';return}
- lastAudio=recording;$('retryAudio').hidden=false;clearTimeout(eraseTimer);eraseTimer=setTimeout(()=>{lastAudio=null;$('retryAudio').hidden=true},45000)
- let cmd=hit?text.slice(hit[0].length):text
- if(cmd){const heard=$('heard');heard.hidden=false;heard.textContent='Почув · '+text}
- if(!cmd){armed=Date.now()+7000;$('status').textContent='Слухаю команду · 7 с';return}
- armed=0;if(dictate){dictate=false;halt()};cmd=correctTerms(cmd);$('q').value=cmd
- if(cfg.autoRun&&!screenData&&!$('agent').checked&&cfg.mode!=='cloud'){if(!busy)$('q').value='';await run(cmd)}
- else $('status').textContent='Перевір команду й натисни «Надіслати»'
- }catch(e){halt();fail(e)}finally{processing=false}}
- src.connect(node);node.connect(context.destination)
- }catch(e){halt();fail(e)}
 }
 function reminders(){
  $('events').replaceChildren();for(let item of cfg.events){let p=document.createElement('p');p.textContent=new Date(item.time).toLocaleString('uk-UA')+' · '+item.title;$('events').append(p);btn('events','Скасувати',()=>{cfg.events=cfg.events.filter(e=>e!==item);save();reminders()})}
@@ -170,7 +138,7 @@ const audioDevices=(()=>{
     if(id&&!d)return
     cfg[key]=d?{id,label:d.label}:null;save()
     if(key==='inputDevice'&&looping){
-     const single=dictate;halt();dictate=single;await $('wake').onclick()
+     const single=dictate;halt();await startMic(single)
     }
     if(key==='outputDevice')cut()
     await refresh().catch(fail)

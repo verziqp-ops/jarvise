@@ -1,6 +1,6 @@
 Object.assign(actions,{
  desktop:"Робочий стіл|рабочий стол|show desktop",minimize:"Згорни вікно|сверни окно|minimize",maximize:"Розгорни вікно|разверни окно|maximize",snapLeft:"Вікно ліворуч|окно слева|snap left",snapRight:"Вікно праворуч|окно справа|snap right",switch:"Перемкни вікно|переключи окно|switch window",tasks:"Всі вікна|все окна|task view",emoji:"Емодзі|эмодзи|emoji",access:"Доступність|доступность|accessibility",keyboard:"Екранна клавіатура|экранная клавиатура|on screen keyboard",project:"Проєктор|проектор|projector",zoomIn:"Збільш екран|увеличь экран|zoom in",zoomOut:"Зменш екран|уменьши экран|zoom out",zoomOff:"Вимкни лупу|выключи лупу|close magnifier",actionCenter:"Швидкі налаштування|быстрые настройки|quick settings",notifications:"Сповіщення|уведомления|notifications",voiceType:"Диктування|диктовка|dictation",clipboard:"Буфер обміну|буфер обмена|clipboard",color:"Кольорові фільтри|цветовые фильтры|color filters",gameBar:"Ігрова панель|игровая панель|game bar",searchPC:"Пошук Windows|поиск windows|windows search",
- network:"Мережа|сеть|network",wifi:"Wi-Fi|вайфай|wifi",bt:"Bluetooth|блютуз",volume:"Мікшер гучності|микшер громкости|volume mixer",audio:"Налаштування звуку|настройки звука|sound settings",display:"Екран|экран|display",wall:"Шпалери|обои|wallpaper",theme:"Теми Windows|темы windows|windows themes",power:"Живлення|питание|power",devices:"Пристрої Windows|устройства windows|devices",storage:"Сховище|хранилище|storage",screenTime:"Частота екрана|частота экрана|refresh rate",watch:"Годинник|часы|clock",camera:"Камера|камеру|camera",calendar:"Google Calendar|календар|календарь|calendar",mail:"Gmail|пошта|почта",translator:"Google Translate|перекладач|переводчик",github:"GitHub|гітхаб|гитхаб",maps:"Google Maps|карти|карты",spotify:"Spotify|спотіфай|спотифай",weather:"Погода|погоду|weather",chatgpt:"ChatGPT|чат джипіті|чат гпт",tele:"Telegram|телеграм",docs:"Google Docs|гугл документи",ytmusic:"YouTube Music|ютуб мьюзик|ютуб музика",drive:"Google Drive|гугл диск",wait1:"Чекати секунду|жди секунду|wait one second",wait3:"Чекати 3 секунди|жди 3 секунды|wait 3 seconds",wait5:"Чекати 5 секунд|жди 5 секунд|wait 5 seconds"})
+ network:"Мережа|сеть|network",wifi:"Wi-Fi|вайфай|wifi",bt:"Bluetooth|блютуз",volume:"Мікшер гучності|микшер громкости|volume mixer",audio:"Налаштування звуку|настройки звука|sound settings",display:"Екран|экран|display",wall:"Шпалери|обои|wallpaper",theme:"Теми Windows|темы windows|windows themes",power:"Живлення|питание|power",devices:"Пристрої Windows|устройства windows|devices",storage:"Сховище|хранилище|storage",screenTime:"Частота екрана|частота экрана|refresh rate",watch:"Годинник|часы|clock",camera:"Камера|камеру|camera",calendar:"Google Calendar|календар|календарь|calendar",mail:"Gmail|пошта|почта",translator:"Google Translate|перекладач|переводчик",github:"GitHub|гітхаб|гитхаб",maps:"Google Maps|карти|карты",spotify:"Spotify|спотіфай|спотифай|спотіфі|спотифей|споті фай|споти фай|спотіфая",weather:"Погода|погоду|weather",chatgpt:"ChatGPT|чат джипіті|чат гпт",tele:"Telegram|телеграм",docs:"Google Docs|гугл документи",ytmusic:"YouTube Music|ютуб мьюзик|ютуб музика",drive:"Google Drive|гугл диск",wait1:"Чекати секунду|жди секунду|wait one second",wait3:"Чекати 3 секунди|жди 3 секунды|wait 3 seconds",wait5:"Чекати 5 секунд|жди 5 секунд|wait 5 seconds"})
 const locale=()=>({uk:'uk-UA',ru:'ru-RU',en:'en-US'}[cfg.reply]||'uk-UA')
 function phrase(k){
  const p=cfg.p
@@ -15,12 +15,12 @@ function phrase(k){
 }
 const names={calc:['Калькулятор','Калькулятор','Calculator'],notepad:['Блокнот','Блокнот','Notepad'],files:['Провідник','Проводник','Explorer'],taskmgr:['Диспетчер завдань','Диспетчер задач','Task Manager'],up:['Гучніше','Громче','Volume up'],down:['Тихіше','Тише','Volume down'],play:['Пуск / пауза','Пуск / пауза','Play / pause'],mute:['Звук','Звук','Mute'],next:['Наступний трек','Следующий трек','Next track'],prev:['Попередній трек','Предыдущий трек','Previous track'],settings:['Параметри','Настройки','Settings'],shot:['Знімок екрана','Снимок экрана','Screenshot']}
 function actionName(id){let all=actions[id].split('|');let i=['uk','ru','en'].indexOf(cfg.reply);return names[id]?.[i]||(/^[A-Z]/.test(all[0])?all[0]:all[i]||all[0])}
-const meanings={
+const meanings={spotify:'spotify|спотіфай|спотифай|споті фай|споти фай',
  youtube:'ютуб|ютюб|ютьюб|you tube|youtube',discord:'діскорд|дискорд|діскорт|discord',calc:'калькулятор|calculator|кальк',google:'гугл|google',files:'провідник|проводник|file explorer|мої файли|мои файлы',notepad:'блокнот|notepad|текстовий редактор',settings:'параметри|настройки|налаштування|settings',taskmgr:'диспетчер завдань|диспетчер задач|task manager',shot:'скріншот|скриншот|знімок екрана|снимок экрана|screenshot',up:'гучніше|погромче|громче|голосніше|louder|volume up|turn it up|додай звук|прибавь звук',down:'потише|тихіше|тише|quieter|volume down|turn it down|зменш гучність|убавь звук',next:'наступний трек|наступну пісню|следующая песня|следующий трек|next song|skip song',prev:'попередній трек|предыдущий трек|previous song',play:'паузу|пауза|pause music|resume music|музику на паузу'}
 function natural(text){
  let value=norm(text).replace(/[,.!?]/g,' ').replace(/\s+/g,' ').trim()
  if(!value||find(value)||/(^| )(не|нет|ні|not|never|dont|як|как|почему|чому|why|what|how|що|что|без|закрий|закрой|close|знайди|найди|search|видали|удали|delete|або|или|or)( |$)|n't|n’t/.test(value))return ''
- const chunks=value.split(/ (?:і потім|а потім|а затем|and then|і|и|та|and|then|потім|затем) /)
+ const chunks=value.split(/ (?:і потім|а потім|а затем|и потом|и затем|а потом|and then|і|и|та|and|then|потім|затем) /)
  let results=[]
  for(const c of chunks){
  let k=find(c)
@@ -34,7 +34,7 @@ function natural(text){
  k=hits[0]
  let left=' '+c+' '
  for(let a of meanings[k].split('|').sort((a,b)=>b.length-a.length))left=left.replace(' '+a+' ',' ')
- left=left.replace(/будь ласка|будь ласочка|на комп’ютері|на комп'ютері|на компе|could you|would you|can you|для мене|для меня|мог бы ты|for me|дай мені|зроби мені/g,' ')
+ left=left.replace(/будь ласка|будь ласочка|на комп’ютері|на комп'ютері|на компе|on my computer|could you|would you|can you|для мене|для меня|мог бы ты|for me|дай мені|зроби мені/g,' ')
  if(left.trim().split(/\s+/).some(w=>w&&!/^(ну|ей|ти|ты|давай|будеш|можеш|можешь|можна|можно|мені|мне|там|пожалуйста|відкрий|відкрити|открыть|запустить|запустити|включить|відкриєш|вруби|открой|откроешь|запусти|запустити|покажи|включи|увімкни|зайди|перейди|на|у|в|для|зараз|сейчас|швидко|зроби|сделай|трохи|чуть|немного|музику|музыку|звук|постав|поставь|please|open|go|to|the|start|launch|run|show|me|turn|it|a|bit|make|music|play|now)$/.test(w)))return ''
  }
  results.push(actions[k].split('|')[0])
@@ -72,6 +72,10 @@ async function intent(raw){
  if(['план на сьогодні','план на сегодня','план дня','ранкове зведення','утренняя сводка','daily briefing','my day'].includes(s))return dailyBrief()
  const task=raw.trim().match(/^(?:додай справу|додай завдання|добавь задачу|add (?:a )?task)[: ,]+(.+)/i)
  if(task&&task[1].trim())return addEntry('task',task[1])
+ if(['стоп слухання','припини слухати','перестань слушать','stop listening'].includes(s)){shutOff();return phrase('done')}
+ if(['тихий режим','без голосу','тихий режим увімкни','silent mode','вимкни тихий режим','выключи тихий режим','turn off silent mode'].includes(s)){
+  $('speak').checked=/^(вимкни|выключи|turn off)/.test(s);$('speak').dispatchEvent(new Event('change'));return phrase('done')
+ }
  if(!s||isNegative(s)||/^(як |how |що |что |what |как |почему |why |чому )/.test(s))return
  if(/^(скажи |подскажи |скажи мені |please )?(яка зараз година|сколько времени|сколько сейчас времени|which time|what time is it|який час|котра зараз година|который час)$/.test(s))return new Date().toLocaleTimeString(locale())
  if(/^(сьогоднішня дата|дата|сегодняшняя дата|today.s date|date)$/.test(s))return new Date().toLocaleDateString(locale(),{dateStyle:'full'})
@@ -82,7 +86,8 @@ async function intent(raw){
  m=raw.match(/^(?:запомни|remember|запиши нотатку|запиши заметку) (.+)/is)
  if(m){cfg.notes.push(m[1]);cfg.notes=cfg.notes.slice(-100);save();draw();return phrase('done')}
  if(['мои заметки','my notes','мої нотатки'].includes(s))return cfg.notes.join(' • ')||phrase('empty')
- m=s.match(/^(?:поставь? |включи |set (?:a )?)?(?:таймер|timer) (?:на |for )?(\d+) (час|годин|хв|мин|сек|hour|min|sec)/)
+ const units={'одну':1,'один':1,'дві':2,'два':2,'две':2,'три':3,'чотири':4,'четыре':4,'п’ять':5,"п'ять":5,'пять':5,'десять':10,one:1,two:2,three:3,four:4,five:5,ten:10}
+ m=s.split(' ').map(w=>Object.hasOwn(units,w)?units[w]:w).join(' ').match(/^(?:поставь? |включи |set (?:a )?)?(?:таймер|timer) (?:на |for )?(\d+) (час|годин|хв|мин|сек|hour|min|sec)/)
  if(m){let n=Number(m[1])*(/час|годин|hour/.test(m[2])?3600:/мин|хв|min/.test(m[2])?60:1);if(n>0&&n<=86400)return answer('таймер на '+n+' секунд',true)}
  if(/^(?:відкрий|открой|запусти|open|launch|start|покажи|увімкни|включи) /i.test(raw)){
  const needle=s.replace(/^(launch|start|покажи|включи) /,'')
@@ -111,7 +116,6 @@ function suggest(s){
  let keys=Object.keys(meanings).filter(k=>meanings[k].split('|').some(w=>w.length>=5&&(' '+words.join(' ')+' ').includes(' '+w+' ')))
  return keys.length===1?keys:null
 }
-function wakeMatch(text){return text.match(/^\s*(?:гей[, ]+|эй[, ]+|hey[, ]+)?(?:джарв[іи]с|джарвес|джарвіз|джарвиз|jarvis|джар віс|джар вис|джарвiс|джарвіc)(?=$|[\s,:.!?–—-])[\s,:.!?–—-]*/i)}
 function correctTerms(t){return t.replace(/(?:ютуб|ютюб|ютьюб|you tube)(?![а-яії])/gi,'YouTube').replace(/д[іи]скорд(?![а-яії])/gi,'Discord').replace(/гугл(?![а-яії])/gi,'Google')}
 
 async function boot(){
@@ -156,8 +160,9 @@ function workspace(){
  }
  fold();$('collapse').onclick=()=>{cfg.fold=!cfg.fold;fold();save()}
  home.prepend($('tabs'),$('picker'))
- const panels={voice:'Голос',clock:'Годинник',todo:'Нагадування',control:'Керування',quick:'Швидкі дії'}
- cfg.hiddenWidgets??=[]
+ buildConsole(grid)
+ const panels={history:'Історія',voice:'Голос',clock:'Годинник',todo:'Нагадування',control:'Керування',quick:'Швидкі дії'}
+ cfg.hiddenWidgets??=['clock','todo','quick']
  function widgets(){
   for(let w of [...grid.children,$('quick')])w.hidden=cfg.hiddenWidgets.includes(w.dataset.id||w.id)
   grid.hidden=Array.from(grid.children).every(w=>w.hidden)
@@ -165,14 +170,14 @@ function workspace(){
  for(let [id,label] of Object.entries(panels)){
   let el=document.createElement('label'),input=document.createElement('input')
   input.type='checkbox';input.checked=!cfg.hiddenWidgets.includes(id)
-  input.onchange=()=>{cfg.hiddenWidgets=cfg.hiddenWidgets.filter(k=>k!==id);if(!input.checked)cfg.hiddenWidgets.push(id);widgets();save()}
+  input.onchange=()=>{cfg.hiddenWidgets=cfg.hiddenWidgets.filter(k=>k!==id);if(!input.checked)cfg.hiddenWidgets.push(id);widgets();$('liveStatus').hidden=!cfg.hiddenWidgets.includes('voice');save()}
   el.append(input,' '+label);$('picker').append(el)
  }
  $('edit').onclick=()=>{$('picker').hidden=!$('picker').hidden}
  const tabs=Array.from($('tabs').querySelectorAll('button')).slice(0,4)
  function tab(n){
   tabs.forEach((b,i)=>{b.classList.toggle('current',i===n);b.setAttribute('aria-pressed',i===n)})
-  home.classList.toggle('chat',n===2)
+  home.classList.toggle('chat',n===2);home.classList.toggle('overview',n===0)
   $('board').hidden=n!==1
   $('daily').hidden=n!==3
   if(n===3)renderDaily()
@@ -180,9 +185,11 @@ function workspace(){
   $('picker').hidden=true
   grid.hidden=$('quick').hidden=n!==0
   if(n===0)widgets()
+  if($('liveStatus'))$('liveStatus').hidden=n===0&&!cfg.hiddenWidgets.includes('voice')
   $('more').hidden=n===2
   $('historyHeading').firstChild.textContent=n===2?'Діалог':'Останні репліки'
   $('clear').hidden=n!==2
+  $('historyHeading').hidden=n===0;$('log').hidden=n===0
   if(n===2)$('q').focus()
  }
  tabs.forEach((b,i)=>b.onclick=()=>tab(i))
@@ -203,7 +210,7 @@ function workspace(){
  $('speak').addEventListener('change',()=>{$('switches').firstChild.textContent=cfg.speak?'Звук увімкнено':'Звук вимкнено';if(!cfg.speak)cut()})
  const status=document.createElement('small');status.id='liveStatus';status.role='status'
  $('tabs').querySelector('.grow').after(status)
- const sync=()=>{status.textContent=$('status').textContent;status.classList.toggle('listening',looping)}
+ const sync=()=>{status.textContent=$('status').textContent;status.hidden=home.classList.contains('overview')&&!cfg.hiddenWidgets.includes('voice');status.classList.toggle('listening',looping)}
  new MutationObserver(sync).observe($('status'),{childList:true});sync()
  cfg.pins??=['calc','notepad','files','play']
  function renderPins(){
@@ -331,4 +338,77 @@ function setupDaily(){
  let last=dayKey()
  setInterval(()=>{if(last!==dayKey()){last=dayKey();renderDaily()}},15000)
  new MutationObserver(renderDaily).observe($('events'),{childList:true})
+}
+
+const recent=[]
+let historyFilter='all'
+function paintHistory(){
+ const list=$('recent')
+ if(!list)return
+ list.replaceChildren()
+ for(let item of recent.filter(r=>historyFilter==='all'||r.kind===historyFilter)){
+  const line=document.createElement('div'),title=document.createElement('div'),detail=document.createElement('p'),time=document.createElement('time')
+  line.className='past '+item.kind;time.textContent=item.time
+  title.textContent=item.title;detail.textContent=item.result
+  detail.title=item.result;title.title=item.title
+  line.append(time,title,detail);list.append(line)
+ }
+ if(!list.childElementCount){
+  let empty=document.createElement('p')
+  empty.textContent=historyFilter==='error'?'Помилок немає':'Поки немає записів.'
+  list.append(empty)
+ }
+}
+function addHistory(title,result='Виконую…',kind='command'){
+ const item={title,result,kind,time:new Date().toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})}
+ recent.unshift(item);recent.splice(50);paintHistory();$('recent').scrollTop=0
+ return item
+}
+function finishHistory(item,result,error){
+ item.result=result;if(error)item.kind='error';paintHistory()
+}
+function buildConsole(grid){
+ const history=document.createElement('div')
+ history.className='tile';history.dataset.id='history'
+ history.innerHTML='<div class="row head"><h2 class="grow">Історія команд</h2><div id="filters"></div></div><div id="recent" role="log"></div>'
+ grid.prepend(history)
+ for(let [id,name] of Object.entries({all:'Усі',command:'Команди',error:'Помилки',system:'Система'})){
+  let b=btn('filters',name,()=>{
+   historyFilter=id;for(let el of $('filters').children)el.classList.toggle('selected',el===b)
+   paintHistory()
+  })
+  b.classList.toggle('selected',id==='all')
+ }
+ addHistory('Джарвіс готовий',phrase('hello'),'system')
+ const box=$('switches').parentElement
+ box.querySelector('small').outerHTML='<h2>Панель керування</h2>'
+ $('switches').hidden=true
+ const controls=document.createElement('div')
+ controls.id='consoleControls'
+ controls.innerHTML='<label>Режим звертання<input type="checkbox" id="prefixMode"></label><label>Тихий режим<input type="checkbox" id="silentMode"></label><label>Анімація голосу<input type="checkbox" id="moveOrb"></label><label>Слухати після запуску<input type="checkbox" id="startAlways"></label>'
+ $('switches').before(controls)
+ $('silentMode').checked=!cfg.speak
+ $('silentMode').onchange=()=>{$('speak').checked=!$('silentMode').checked;$('speak').dispatchEvent(new Event('change'))}
+ $('speak').addEventListener('change',()=>{$('silentMode').checked=!cfg.speak})
+ $('moveOrb').checked=cfg.motion!==false
+ document.body.classList.toggle('still',cfg.motion===false)
+ $('moveOrb').onchange=()=>{cfg.motion=$('moveOrb').checked;document.body.classList.toggle('still',!cfg.motion);save()}
+ $('startAlways').onchange=()=>{$('autoListen').checked=$('startAlways').checked;$('autoListen').onchange()}
+ const hero=grid.querySelector('.hero')
+ const orb=document.createElement('div');orb.className='orb';orb.innerHTML='<i></i><i></i><i></i><i></i><i></i>'
+ hero.prepend(orb)
+ const voice=document.createElement('button');voice.id='changeVoice';voice.onclick=()=>page(1)
+ hero.append(voice);voice.append($('who'))
+ voice.title='Змінити профіль голосу'
+ $('edit').title='Приховати або показати віджети'
+ const name=document.createElement('span');name.className='wordmark';name.textContent='Джарвіс'
+ $('title').before(name)
+ const menu=document.querySelector('aside')
+ menu.querySelector('b').innerHTML='<i><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><path d="M8 15v4m5-10v14m6-17v20m5-14v8"/></svg></i>'
+ const buttons=menu.querySelectorAll('button')
+ ;[0,2,1,5,4,3].forEach((k,i)=>buttons[k].style.order=i)
+ menu.querySelector('.grow').style.order=7;$('quit').style.order=9
+ const micSettings=document.createElement('button')
+ micSettings.id='tune';micSettings.textContent='Мій голос';micSettings.onclick=()=>{page(3);$('listenSettings').scrollIntoView()}
+ $('tabs').append(micSettings)
 }

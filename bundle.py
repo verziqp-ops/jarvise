@@ -1,5 +1,5 @@
 """Build a portable Windows executable, with pinned data and offline inference engines."""
-import hashlib,json,os,shutil,subprocess,sys,time,urllib.request,zipfile
+import tarfile,hashlib,json,os,shutil,subprocess,sys,time,urllib.request,zipfile
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 os.chdir(Path(__file__).resolve().parent)
@@ -31,7 +31,11 @@ def pack():
     with zipfile.ZipFile(payload,'w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
         for name,asset in assets.items():
             dest=asset['output']
-            if name.endswith('.zip'):
+            if name=='ort.tgz':
+                with tarfile.open(cache/name,'r:gz') as src:
+                    for item in ('ort.wasm.min.js','ort-wasm-simd.wasm'):
+                        z.writestr(dest+item,src.extractfile('package/dist/'+item).read())
+            elif name.endswith('.zip'):
                 with zipfile.ZipFile(cache/name) as src:
                     for p in src.namelist():
                         if p.endswith('/') or (p.endswith('.exe') and Path(p).name not in ['piper.exe','llama-server.exe','whisper-cli.exe']):continue

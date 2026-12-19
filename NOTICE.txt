@@ -7,3 +7,6 @@ https://github.com/espeak-ng/espeak-ng
 https://github.com/ggml-org/whisper.cpp/releases/tag/v1.7.6
 https://github.com/ggml-org/llama.cpp/releases/tag/b12948
 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF
+Optional speaker filter uses 3D-Speaker CAM++ zh_en 16 kHz common advanced (Apache 2.0, Licenses/3D-Speaker.txt).
+https://github.com/modelscope/3D-Speaker and https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models
+ONNX Runtime Web 1.17.3 (MIT, Licenses/onnx.txt), https://github.com/microsoft/onnxruntime

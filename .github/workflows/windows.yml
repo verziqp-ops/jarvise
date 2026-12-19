@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-      - run: go test ./... && go vet ./...
+      - run: go test ./... && go vet ./... && node voice.test.js
   windows:
     needs: test
     runs-on: windows-latest

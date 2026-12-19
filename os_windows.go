@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	webview "github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows/registry"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -107,4 +108,38 @@ func bootFailure(msg string) {
 	text, _ := syscall.UTF16PtrFromString("Перемісти Jarvis.exe в папку з правом запису.\n" + msg)
 	title, _ := syscall.UTF16PtrFromString("Джарвіс")
 	syscall.NewLazyDLL(filepath.Join(os.Getenv("SystemRoot"), "System32", "user32.dll")).NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), 16)
+}
+
+// Launch an allow-listed target synchronously through the desktop shell.
+// The return code indicates acceptance, not when the app finishes loading.
+func openTarget(target string) error {
+	p, err := syscall.UTF16PtrFromString(target)
+	if err != nil {
+		return err
+	}
+	shell := syscall.NewLazyDLL(filepath.Join(os.Getenv("SystemRoot"), "System32", "shell32.dll"))
+	result, _, _ := shell.NewProc("ShellExecuteW").Call(0, 0, uintptr(unsafe.Pointer(p)), 0, 0, 1)
+	runtime.KeepAlive(p)
+	if result <= 32 {
+		return fmt.Errorf("Windows не відкрила програму (код %d)", result)
+	}
+	return nil
+}
+func openSpotify() error {
+	if base := os.Getenv("APPDATA"); base != "" {
+		exe := filepath.Join(base, "Spotify", "Spotify.exe")
+		if info, e := os.Stat(exe); e == nil && info.Mode().IsRegular() && openTarget(exe) == nil {
+			return nil
+		}
+	}
+	if key, e := registry.OpenKey(registry.CLASSES_ROOT, "spotify", registry.QUERY_VALUE); e == nil {
+		defer key.Close()
+		if _, _, e = key.GetStringValue("URL Protocol"); e == nil && openTarget("spotify:") == nil {
+			return nil
+		}
+	}
+	if path := apps()["Spotify"]; path != "" && openTarget(path) == nil {
+		return nil
+	}
+	return openTarget(destinations["spotify"])
 }

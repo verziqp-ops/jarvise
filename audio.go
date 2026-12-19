@@ -193,7 +193,7 @@ func transcribe(x Input) (string, error) {
 		}
 		model = resource("Speech/tiny.bin")
 	}
-	args := []string{"-m", model, "-l", lang, "-f", file, "-otxt", "-nt", "-np", "-bs", "5", "-t", "4"}
+	args := []string{"-m", model, "-l", lang, "-f", file, "-otxt", "-nt", "-np", "-bs", "1", "-bo", "1", "-nf", "-t", "4"}
 	if x.Text != "" && len(x.Text) < 600 {
 		args = append(args, "--prompt", x.Text)
 	}
