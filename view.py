@@ -308,6 +308,8 @@ class Panel(QWidget):
         self.voice_review.setCheckable(True)
         self.terms_button=button()
         self.prefs.addWidget(self.terms_button)
+        self.speech_test=button()
+        self.prefs.addWidget(self.speech_test)
         self.voice_review_note=label('info')
         self.prefs.addWidget(self.voice_review)
         self.prefs.addWidget(self.voice_review_note)

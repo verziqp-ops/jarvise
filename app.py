@@ -113,6 +113,7 @@ class Freefall(Panel):
             try:self.terms=parse_terms(self.terms_path.read_text('utf8'))
             except (OSError,ValueError):pass
         self.projects_button.clicked.connect(self.manage_projects)
+        self.speech_test.clicked.connect(self.compare_voice)
         self.terms_button.clicked.connect(self.edit_terms)
         self.voice_review.setChecked(options.get('voice_review_v2',False))
         self.visual_tasks.setChecked(options.get('visual_tasks',True))
@@ -230,6 +231,7 @@ class Freefall(Panel):
         self.send.setToolTip(t('Надіслати · Enter','Отправить · Enter'))
         self.composer_title.setText(t('ТЕКСТОВА КОМАНДА · ENTER','ТЕКСТОВАЯ КОМАНДА · ENTER'))
         self.projects_button.setText(self.t('Проєкти · пошук та експорт','Проекты · поиск и экспорт'))
+        self.speech_test.setText(t('Порівняти моделі на моєму голосі','Сравнить модели на моём голосе'))
         self.terms_button.setText(self.t('Словник вимови','Словарь произношения'))
         self.voice_review_labels()
         self.visual_labels()
@@ -668,6 +670,41 @@ class Freefall(Panel):
         except (ValueError,OSError,sqlite3.Error):
             self.say(self.t('Помилка сховища проєктів на E.','Ошибка хранилища проектов на E.'))
         finally:self.authorizing=False
+
+    def compare_voice(self):
+        from PySide6.QtWidgets import QInputDialog
+        if self.busy or self.agent or self.stream or self.screen_feed or self.pending or self.repeat_action:
+            self.say(self.t('Зупини активний режим через Esc.','Останови активный режим через Esc.'))
+            return
+        reference,ok=QInputDialog.getText(self,self.speech_test.text(),self.t(
+            'Введи фразу. Після OK вимов її за 6 секунд.',
+            'Введи фразу. После OK произнеси её за 6 секунд.'))
+        if not ok or not reference.strip():return
+        device=self.device.currentData()
+        lang='auto' if self.detect.isChecked() else self.lang()
+        preference=self.gpu.currentData()
+        def compare(token):
+            import sounddevice as sd
+            from training.evaluate import distance,normalize
+            chunks=[]
+            with sd.RawInputStream(device=device,samplerate=16000,channels=1,dtype='int16') as mic:
+                for _ in range(60):
+                    if token.is_set():raise InterruptedError
+                    block,overrun=mic.read(1600)
+                    if overrun:raise RuntimeError('Microphone input overflow')
+                    chunks.append(bytes(block))
+            pcm=b''.join(chunks)
+            rows=[]
+            for turbo in ([False,True] if brain.ready(brain.TURBO) else [False]):
+                start=time.monotonic()
+                heard=brain.transcribe(pcm,lang,turbo,token,preference)
+                words=normalize(reference)
+                errors=distance(words,normalize(heard))
+                rows.append(f'Whisper {"Turbo" if turbo else "Small"} · {brain.speech_backend} · {time.monotonic()-start:.1f} s · {errors}/{len(words)} · {heard}')
+            return '\n'.join(rows)
+        self.tab(0)
+        self.work('voice_test',compare)
+        self.say(self.t('Говори зараз · 6 секунд','Говори сейчас · 6 секунд'))
 
     def edit_terms(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox
@@ -1294,6 +1331,10 @@ class Freefall(Panel):
             return
         if token is not self.cancel or token.is_set():return
         self.busy=False
+        if kind=='voice_test':
+            self.set_status()
+            self.say(str(result))
+            return
         if kind=='observe':
             self.observing=False
             self.idle_at=time.monotonic()
@@ -1625,7 +1666,7 @@ class Freefall(Panel):
                 _,im,stamp,error=self.screen_feed.snapshot()
                 if im is not None and not error and time.monotonic()-stamp<1:self.shot=im.copy()
             if self.shot is None:self.shot=self.capture()
-        image=background.jpeg(self.shot.copy()) if self.shot else None
+        image=background.jpeg(self.shot.copy()) if kind!='answer' and self.shot else None
         self.say(self.t('Аналізую…','Анализирую…'))
         lang=self.lang()
         history=[]

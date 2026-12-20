@@ -125,7 +125,7 @@ class Bound:
         self.edit_details(focus)
         # Only system-defined ordinary Edit messages; never arbitrary pointer
         # messages or global input. Bound synchronous wait.
-        if msg not in (0x000E,0x00D7,0x00B1,0x00C2):raise ValueError('unsupported edit message')
+        if msg not in (0x000D,0x00B0,0x000E,0x00D7,0x00B1,0x00C2):raise ValueError('unsupported edit message')
         send=self.u.SendMessageTimeoutW
         send.argtypes=[wt.HWND,wt.UINT,ct.c_size_t,ct.c_ssize_t,wt.UINT,wt.UINT,ct.POINTER(ct.c_size_t)]
         send.restype=ct.c_ssize_t
@@ -244,11 +244,21 @@ class Bound:
             if cancelled.is_set() or self.focused_edit()[0]!=focus:raise InterruptedError('typing stopped')
             # EM_REPLACESEL is a system message (< WM_USER), with a UTF-16
             # string. It edits the selected control without focus/clipboard.
-            buffer=ct.create_unicode_buffer(text.replace('\n','\r\n'))
+            value=text.replace('\n','\r\n')
+            selection=self.edit_message(focus,0x00B0)&0xffff
+            buffer=ct.create_unicode_buffer(value)
+            if self.u.GetAsyncKeyState(27)&0x8000 or cancelled.is_set():raise InterruptedError('typing stopped')
             self.edit_message(focus,0x00C2,1,ct.addressof(buffer))
+            length=self.edit_message(focus,0x000E)
+            if length>65534:raise ValueError('text verification unavailable')
+            result=ct.create_unicode_buffer(length+1)
+            self.edit_message(focus,0x000D,length+1,ct.addressof(result))
+            encoded=result.value.encode('utf-16-le')
+            if not encoded[selection*2:].startswith(value.encode('utf-16-le')):
+                raise ValueError('editor did not retain the requested text')
             return
         for unit in memoryview(text.replace('\n','\r').encode('utf-16-le')).cast('H'):
-            if cancelled.is_set():raise InterruptedError('typing stopped')
+            if cancelled.is_set() or self.u.GetAsyncKeyState(27)&0x8000:raise InterruptedError('typing stopped')
             current,_=self.focused_edit()
             if current!=focus:raise ValueError('focus changed')
             self.g.PostMessage(focus,0x102,unit,1)
