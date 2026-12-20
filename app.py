@@ -116,6 +116,7 @@ class Freefall(Panel):
         self.speech_test.clicked.connect(self.compare_voice)
         self.terms_button.clicked.connect(self.edit_terms)
         self.voice_review.setChecked(options.get('voice_review_v2',False))
+        self.routine_mode.setChecked(bool(options.get('routine_auto',True)))
         self.visual_tasks.setChecked(options.get('visual_tasks',True))
         self.qwen.setCurrentIndex(int(options.get('qwen','2b')=='4b'))
         self.bot.variant=self.qwen.currentData()
@@ -163,7 +164,7 @@ class Freefall(Panel):
         self.visual_tasks.toggled.connect(self.change_visual_tasks)
         self.qwen.currentIndexChanged.connect(self.changed)
         self.memory_edit.clicked.connect(self.edit_memory)
-        self.routine_mode.toggled.connect(self.routine_labels)
+        self.routine_mode.toggled.connect(self.change_routine_mode)
         self.draft_edit.clicked.connect(self.edit_draft)
         self.draft_copy.clicked.connect(self.copy_draft)
         self.draft_save.clicked.connect(self.save_draft)
@@ -210,7 +211,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -518,9 +519,18 @@ class Freefall(Panel):
         opened=QDesktopServices.openUrl(QUrl('https://chatgpt.com/'))
         self.say(self.t('Текст скопійовано. Встав у чат через Ctrl+V і надішли.','Текст скопирован. Вставь в чат через Ctrl+V и отправь.') if opened else self.t('Текст скопійовано. Відкрий chatgpt.com вручну.','Текст скопирован. Открой chatgpt.com вручную.'))
 
+    def change_routine_mode(self,on):
+        self.routine_labels()
+        if not self.preview:
+            try:
+                options=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
+                options['routine_auto']=bool(on)
+                self.cfg.write_text(json.dumps(options),'utf8')
+            except (OSError,ValueError,TypeError):pass
+
     def routine_labels(self,*_):
-        self.routine_mode.setText(self.t('Авто: пошук і класичний Блокнот','Авто: поиск и классический Блокнот')+(' · ON' if self.routine_mode.isChecked() else ' · OFF'))
-        self.routine_mode.setToolTip(self.t('Лише введення в перевірений Windows Search і текстове поле вибраного класичного Блокнота. Інші дії потребують підтвердження. Esc — стоп.','Только ввод в проверенный Windows Search и текстовое поле выбранного классического Блокнота. Остальные действия требуют подтверждения. Esc — стоп.'))
+        self.routine_mode.setText(self.t('Авто: звичайні перевірені дії','Авто: обычные проверенные действия')+(' · ON' if self.routine_mode.isChecked() else ' · OFF'))
+        self.routine_mode.setToolTip(self.t('Без повторних підтверджень: перевірена кнопка Windows Search, текст пошуку, введення та навігація в класичному Блокноті. Інші дії — з погодженням. Esc — стоп.','Без повторных подтверждений: проверенная кнопка Windows Search, текст поиска, ввод и навигация в классическом Блокноте. Другие действия — с согласованием. Esc — стоп.'))
 
     def set_draft(self,text):
         if not text:
@@ -818,7 +828,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -1811,20 +1821,25 @@ class Freefall(Panel):
         if kind=='task' and op in ('click','double','right') and self.agent:
             label=getattr(self.agent,'target_label','')
             if label:action+=' · '+label[:96]
+        label=getattr(self.agent,'target_label','') if self.agent else ''
+        automatic=bool(self.routine_mode.isChecked() and self.agent and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,self.agent.cancel,point=p,label=label))
         if kind=='repeat':
             self.say(action+' · '+self.t('Повторювати раз на секунду? Перевір ціль. Не використовуй для покупок, видалень чи переказів. Esc — стоп.','Повторять раз в секунду? Проверь цель. Не используй для покупок, удаления или переводов. Esc — стоп.'))
+        elif automatic:self.say(action+' · '+self.t('Авто · Esc — стоп','Авто · Esc — стоп'))
         else:self.say(action+' · '+self.t('Перевір стрілку. Скажи «підтверджую» або «стоп».','Проверь стрелку. Скажи «подтверждаю» или «стоп».'))
-        self.approve.show()
+        self.approve.setVisible(not automatic)
         self.reject.show()
         self.set_status()
-        if self.routine_mode.isChecked() and self.agent and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,self.agent.cancel):
-            # Reuse the exact ordinary confirmation path, including stale
-            # target checks, and never auto-confirm another pending action.
+        if automatic:
             pending=self.pending
             agent=self.agent
             def run():
-                if self.pending is pending and self.agent is agent and self.routine_mode.isChecked() and not agent.cancel.is_set():
-                    if drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel):self.confirm()
+                if self.pending is not pending or self.agent is not agent or agent.cancel.is_set():return
+                if self.routine_mode.isChecked() and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel,point=p,label=label):
+                    self.confirm()
+                else:
+                    self.approve.show()
+                    self.say(self.t('Потрібна ручна перевірка цілі.','Нужна ручная проверка цели.'))
             QTimer.singleShot(180,run)
 
     def nativeEvent(self,event_type,message):

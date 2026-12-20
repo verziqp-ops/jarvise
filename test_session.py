@@ -808,3 +808,28 @@ class TestAutomaticVoiceDispatch(unittest.TestCase):
         ui.dispatch_live.assert_called_once_with(text,spoken=True)
         ui.line.setText.assert_not_called()
         self.assertEqual(ui.last_voice_text,text)
+
+
+class TestRoutineEditorPolicy(unittest.TestCase):
+    def test_editor_auto_is_scoped_and_never_submits(self):
+        from drafts import editor_step
+        from unittest.mock import Mock,patch
+        token=Mock()
+        token.is_set.return_value=False
+        bound=Mock()
+        bound.edit_details.return_value=(12,(20,30),4)
+        bound.child.return_value=12
+        bound.focused_edit.return_value=(12,(20,30))
+        with patch('drafts.classic_editor',return_value=True):
+            self.assertTrue(editor_step('click',12,None,bound,token))
+            self.assertTrue(editor_step('double',12,None,bound,token))
+            self.assertTrue(editor_step('type',12,'Привіт',bound,token))
+            self.assertTrue(editor_step('down',12,None,bound,token))
+            self.assertFalse(editor_step('enter',12,None,bound,token))
+            self.assertFalse(editor_step('edit_key',12,'backspace',bound,token))
+            self.assertFalse(editor_step('click',13,None,bound,token))
+            token.is_set.return_value=True
+            self.assertFalse(editor_step('type',12,'Привіт',bound,token))
+        token.is_set.return_value=False
+        with patch('drafts.classic_editor',return_value=False):
+            self.assertFalse(editor_step('click',12,None,bound,token))
