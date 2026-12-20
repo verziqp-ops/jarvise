@@ -120,6 +120,7 @@ class Freefall(Panel):
         self.visual_tasks.setChecked(options.get('visual_tasks',True))
         self.qwen.setCurrentIndex(int(options.get('qwen','2b')=='4b'))
         self.bot.variant=self.qwen.currentData()
+        self.vision_assist.setCurrentIndex(max(0,self.vision_assist.findData(options.get('vision_assist','off'))))
         self.language.setCurrentIndex(int(options.get('language')=='ru'))
         self.gpu.setCurrentIndex(int(options.get('gpu','auto')=='cpu'))
         self.bot.preference=self.gpu.currentData()
@@ -163,6 +164,7 @@ class Freefall(Panel):
         self.voice_review.toggled.connect(self.change_voice_review)
         self.visual_tasks.toggled.connect(self.change_visual_tasks)
         self.qwen.currentIndexChanged.connect(self.changed)
+        self.vision_assist.currentIndexChanged.connect(self.changed)
         self.memory_edit.clicked.connect(self.edit_memory)
         self.routine_mode.toggled.connect(self.change_routine_mode)
         self.draft_edit.clicked.connect(self.edit_draft)
@@ -211,7 +213,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -828,7 +830,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -1130,7 +1132,7 @@ class Freefall(Panel):
             phase=getattr(agent,'phase',None)
             if phase and not self.pending:
                 name,started=phase
-                titles={'capture':self.t('Захоплення кадру','Захват кадра'),'uia':self.t('Читання елементів Windows','Чтение элементов Windows'),'focus':self.t('Перевірка фокуса','Проверка фокуса'),'model':self.t('Очікую Qwen','Ожидаю Qwen'),'zoom':self.t('Перевірка збільшеної цілі','Проверка увеличенной цели'),'proposal':self.t('Підготовка дії','Подготовка действия'),'verify':self.t('Перевірка результату','Проверка результата')}
+                titles={'capture':self.t('Захоплення кадру','Захват кадра'),'uia':self.t('Читання елементів Windows','Чтение элементов Windows'),'focus':self.t('Перевірка фокуса','Проверка фокуса'),'model':self.t('Очікую Qwen','Ожидаю Qwen'),'vision':self.t('Додатковий локальний зір','Дополнительное локальное зрение'),'zoom':self.t('Перевірка збільшеної цілі','Проверка увеличенной цели'),'proposal':self.t('Підготовка дії','Подготовка действия'),'verify':self.t('Перевірка результату','Проверка результата')}
                 if name in titles:self.plan_time.setText(titles[name]+f' · {max(0,now-started):.1f} s')
         import win32api
         for key,fn in ((119,self.listen),(27,self.abort)):
@@ -1666,7 +1668,7 @@ class Freefall(Panel):
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
                 memory=self.memory.prompt(self.scope()),draft_context=self.local_draft if self.draft_scope==self.scope() else '',ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
-                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture)).start()
+                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture),vision_assist=self.vision_assist.currentData()).start()
             return
         self.shot=None
         if kind=='intent':

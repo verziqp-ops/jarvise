@@ -197,3 +197,32 @@ class EvidenceAndLatency(unittest.TestCase):
         self.assertEqual(summarize([dict(errors=1,words=4,seconds=2,rtf=.5,failed=False),
                                     dict(errors=2,words=6,seconds=4,rtf=1,failed=True)]),
             dict(cases=2,WER=.3,failures=1,p50_seconds=3,p95_seconds=4,mean_rtf=.75))
+
+
+class TestVisionAssist(unittest.TestCase):
+    def test_omni_unique_candidate(self):
+        from vision_backends import omni_center
+        row=dict(content='Search',bbox=[.2,.3,.4,.5])
+        self.assertEqual(omni_center({'parsed_content_list':[row]},(1000,800),'search'),(300,320))
+        self.assertIsNone(omni_center({'parsed_content_list':[row,dict(content='Search',bbox=[.6,.3,.8,.5])]},(1000,800),'search'))
+        self.assertIsNone(omni_center({'parsed_content_list':[dict(content='Search',bbox=[-1,0,.4,.5])]},(1000,800),'search'))
+
+    def test_desk_click_only(self):
+        from vision_backends import desk_point
+        self.assertEqual(desk_point('pyautogui.click(x=0.2500, y=0.5000)',(800,600)),(200,300))
+        self.assertIsNone(desk_point('pyautogui.click(x=1.1000, y=0.5000)',(800,600)))
+        self.assertIsNone(desk_point('pyautogui.click(x=0.2500, y=0.5000); evil()', (800,600)))
+        self.assertIsNone(desk_point("pyautogui.write(message='hello')",(800,600)))
+
+    def test_disabled_and_unavailable(self):
+        from unittest.mock import patch
+        from threading import Event
+        from PIL import Image
+        from vision_backends import VisionAssist
+        im=Image.new('RGB',(100,100))
+        with patch('vision_backends.post',side_effect=OSError('not running')) as post:
+            self.assertIsNone(VisionAssist().candidate(im,'Search',Event()))
+            post.assert_not_called()
+            v=VisionAssist('omni')
+            self.assertIsNone(v.candidate(im,'Search',Event()))
+            self.assertEqual(v.status,'unavailable')

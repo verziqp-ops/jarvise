@@ -127,7 +127,7 @@ class FullPlanner(Agent):
     max_turns=32
     engine_class=FreshFrameBrain
 
-    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None,window_input=False,draft_context=''):
+    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None,window_input=False,draft_context='',vision_assist='off'):
         super().__init__(model,task,language,bound,capture)
         self.focus=focus
         self.memory=memory[:1800]
@@ -135,6 +135,8 @@ class FullPlanner(Agent):
         self.ui_read=ui_read
         self.unified=bool(unified)
         self.live_capture=live_capture
+        from vision_backends import VisionAssist
+        self.vision=VisionAssist(vision_assist)
         self.target_label=''
         self.planning_seconds=None
         self.planning_calls=0
@@ -266,14 +268,19 @@ class FullPlanner(Agent):
                     original_point=grid_point((a['x'],a['y']),self.original.size)
                     corrected=corroborated_center(rows,label,original_point,self.original.size)
                     if corrected is None:
-                        center=unique_center(rows,label) or original_point
+                        center=unique_center(rows,label)
+                        if center is None and self.vision.mode!='off':
+                            self.set_phase('vision')
+                            center=await asyncio.to_thread(self.vision.candidate,self.original,label,self.cancel)
+                            if self.cancel.is_set():return
+                        center=center or original_point
                         box=crop_box(center,self.original.size)
                         from freefall.capture import encode_jpeg
                         crop=encode_jpeg(self.original.crop(box),96)
                         self.planning_calls+=1
                         try:
                             self.set_phase('zoom')
-                        reply=await asyncio.to_thread(self.model_api.refine_target,self.task,self.lang,label,cmd.verb,crop,self.cancel)
+                            reply=await asyncio.to_thread(self.model_api.refine_target,self.task,self.lang,label,cmd.verb,crop,self.cancel)
                         except InterruptedError:raise
                         except (OSError,ValueError,RuntimeError):
                             reply=''
