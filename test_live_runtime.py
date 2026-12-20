@@ -32,3 +32,21 @@ class TestLiveRuntime(unittest.TestCase):
         self.assertIs(cached_frame(feed,capture),capture.return_value)
         feed.snapshot.return_value=(1,im,time.monotonic(),'error')
         self.assertIs(cached_frame(feed,capture),capture.return_value)
+
+    def test_seed_dataset_and_speech_metric(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        from training.make_dataset import generate
+        from training.evaluate import distance,normalize
+        with TemporaryDirectory() as td:
+            generate(td)
+            root=Path(td)
+            train=json.loads((root/'train-metrics.json').read_text('utf8'))
+            ev=json.loads((root/'eval-metrics.json').read_text('utf8'))
+            self.assertTrue(train and ev)
+            self.assertFalse({r['goal'] for r in train}&{r['goal'] for r in ev})
+            self.assertEqual(len(train),120)
+            self.assertEqual(len(ev),40)
+            self.assertTrue(all((root/r['image']).exists() for r in ev))
+        self.assertEqual(distance(normalize('відкрий гугл'),normalize('відкрий на')),1)
