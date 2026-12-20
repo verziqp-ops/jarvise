@@ -43,28 +43,37 @@ class Routing(unittest.TestCase):
         import win32gui as w
         import win32process
         from background import Bound
-        from PySide6.QtWidgets import QApplication,QPushButton
-        app=QApplication.instance() or QApplication([])
-        target=QPushButton('Background')
-        other=QPushButton('Foreground')
+        import win32api,win32con as c
+        inst=win32api.GetModuleHandle(None)
         clicks=[]
-        target.clicked.connect(lambda:clicks.append(1))
-        other.clicked.connect(lambda:clicks.append(2))
-        for i,button in enumerate([target,other]):
-            button.setGeometry(40+i*300,80,180,80)
-            button.show()
-        other.activateWindow()
-        app.processEvents()
-        h=int(target.winId())
+        def receive(hwnd,msg,wparam,lparam):
+            if msg in (c.WM_LBUTTONDOWN,c.WM_LBUTTONUP):
+                clicks.append((hwnd,msg))
+                return 0
+            return w.DefWindowProc(hwnd,msg,wparam,lparam)
+        wc=w.WNDCLASS()
+        wc.lpszClassName='FreefallWindowTest'
+        wc.hInstance=inst
+        wc.lpfnWndProc=receive
+        w.RegisterClass(wc)
+        self.addCleanup(w.UnregisterClass,wc.lpszClassName,inst)
+        def make(x):
+            handle=w.CreateWindow(wc.lpszClassName,'test',c.WS_POPUP|c.WS_VISIBLE,
+                                  x,80,180,80,0,0,inst,None)
+            self.addCleanup(w.DestroyWindow,handle)
+            w.ShowWindow(handle,c.SW_SHOWNORMAL)
+            return handle
+        h=make(40)
+        other=make(350)
+        w.PumpWaitingMessages()
         tid,pid=win32process.GetWindowThreadProcessId(h)
         b=Bound((h,pid,tid))
         prev=w.GetCursorPos(),w.GetForegroundWindow()
         b.mouse('click',1)
         for _ in range(8):
-            app.processEvents()
+            w.PumpWaitingMessages()
             time.sleep(.02)
-        self.assertEqual(clicks,[1])
+        self.assertEqual(clicks,[(h,c.WM_LBUTTONDOWN),(h,c.WM_LBUTTONUP)])
         self.assertEqual(prev,(w.GetCursorPos(),w.GetForegroundWindow()))
-        target.hide()
+        w.ShowWindow(h,c.SW_HIDE)
         with self.assertRaises(ValueError): b.mouse('click',1)
-        other.close()

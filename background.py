@@ -42,8 +42,13 @@ class Bound:
 
     def check(self,h=None):
         g=self.g
-        if not g.IsWindow(self.hwnd) or self.process.GetWindowThreadProcessId(self.hwnd)!=(self.tid,self.pid) or not g.IsWindowVisible(self.hwnd) or g.IsIconic(self.hwnd):
-            raise ValueError('target unavailable')
+        if not g.IsWindow(self.hwnd):
+            raise ValueError('window closed')
+        tid,pid=self.process.GetWindowThreadProcessId(self.hwnd)
+        if tid!=self.tid or pid!=self.pid:
+            raise ValueError('target changed')
+        if not g.IsWindowVisible(self.hwnd) or g.IsIconic(self.hwnd):
+            raise ValueError('window hidden or minimized')
         if h and h!=self.hwnd and (not g.IsChild(self.hwnd,h) or self.process.GetWindowThreadProcessId(h)[1]!=self.pid):
             raise ValueError('wrong target')
 
