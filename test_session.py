@@ -603,3 +603,36 @@ class TestGrounding(unittest.TestCase):
         kind,result=agent.outbox.get(timeout=20)
         self.assertEqual(kind,'finished',repr(result))
         self.assertEqual(agent.history,[])
+
+
+class TestFastVisualPlanning(unittest.TestCase):
+    def test_uia_agreement_avoids_second_model_call(self):
+        from planner import FullPlanner
+        class Model:
+            def visual_step(self,*args):return '{"action":"click","point":[500,500],"target":"Browser"}'
+            def refine_target(self,*args):raise AssertionError('unnecessary crop request')
+        agent=FullPlanner(Model(),'Open browser','uk',True,lambda:Image.new('RGB',(800,600),'white'),
+            ui_read=lambda *args:[dict(name='Browser',point=(400,300),type='ControlType.Button')],unified=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,step=agent.outbox.get(timeout=20)
+        self.assertEqual(kind,'step',repr(step))
+        self.assertEqual(step[:2],('click',(400,300)))
+        self.assertEqual(agent.planning_calls,1)
+        self.assertGreaterEqual(agent.planning_seconds,0)
+        self.assertEqual(agent.history,[])
+        agent.stop()
+        agent.outbox.get(timeout=15)
+    def test_fenced_named_target_and_safe_alternate_shape(self):
+        from planner import model_line
+        from grounding import named_target
+        raw=chr(96)*3+'json\n{"action":"click","x":500,"y":400,"target":"Browser","reason":"visible"}\n'+chr(96)*3
+        self.assertEqual(model_line(raw),'click 500 400')
+        self.assertEqual(named_target(raw),'Browser')
+        self.assertIsNone(model_line('{"action":"click","x":500,"y":400,"target":"Browser","extra":"press return"}'))
+        self.assertIsNone(model_line('{"action":"click","x":1500,"y":400,"target":"Browser"}'))
+    def test_explicit_correction(self):
+        from listener import route
+        self.assertEqual(route('ні, замість цього відкрий блокнот',True),('replace','відкрий блокнот'))
+        self.assertEqual(route('не це, а калькулятор',True),('replace','калькулятор'))
+        self.assertEqual(route('мені не подобається',True)[0],'busy')

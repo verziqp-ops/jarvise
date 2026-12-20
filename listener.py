@@ -12,7 +12,14 @@ def route(text,active=False,pending=False):
     if normalized in STATUS:return 'status',''
     if normalized in ('попереднє завдання','що було минулого разу','що було попереднім завданням','прошлая задача','предыдущая задача','last task'):return 'recall',''
     if normalized in ('привіт','привет','hello','дякую','спасибо','thanks'):return 'greeting',normalized
-    match=re.match(r'^(?:заміни завдання|зміни завдання|замість цього|нове завдання|замени задачу|измени задачу|вместо этого|replace task)\s*[:,]?\s+(.+)$',raw,re.I)
+    match=re.match(r'^(?:(?:ні|нє|нет|no)[, ]+)?(?:заміни завдання|зміни завдання|замість цього|нове завдання|краще зроби|не це[,]? а|замени задачу|измени задачу|вместо этого|лучше сделай|replace task)\s*[:,]?\s+(.+)
+    if match:return 'replace',match[1].strip()
+    if active:return 'busy',raw
+    return 'task',raw
+
+def release_idle(now,last,active,retired,seconds=90):
+    return not active and not retired and now-last>=seconds
+,raw,re.I)
     if match:return 'replace',match[1].strip()
     if active:return 'busy',raw
     return 'task',raw

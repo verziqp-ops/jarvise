@@ -311,3 +311,13 @@ class TestWindowsSearch(unittest.TestCase):
         with self.assertRaises(ValueError):
             control.Desktop.submit_address(ui,('search',1,2,3,(4,)),cancel)
         ui.keys.assert_not_called()
+
+
+class TestCorroboratedTarget(unittest.TestCase):
+    def test_only_unique_close_actionable_target(self):
+        from grounding import corroborated_center
+        rows=[dict(name='Save',point=(400,300),type='ControlType.Button')]
+        self.assertEqual(corroborated_center(rows,'Save',(401,300),(800,600)),(400,300))
+        self.assertIsNone(corroborated_center(rows,'Save',(500,300),(800,600)))
+        self.assertIsNone(corroborated_center(rows*2,'Save',(401,300),(800,600)))
+        self.assertIsNone(corroborated_center([dict(rows[0],type='ControlType.Edit')],'Save',(401,300),(800,600)))

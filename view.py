@@ -213,6 +213,8 @@ class Panel(QWidget):
         self.voice_time=label('info')
         self.home.addWidget(self.mode_state)
         self.home.addWidget(self.voice_time)
+        self.plan_time=label('info')
+        self.home.addWidget(self.plan_time)
         self.voice_raw=label('info')
         self.voice_raw.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.home.addWidget(self.voice_raw)

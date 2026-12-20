@@ -13,9 +13,15 @@ def label_name(value):
     if not isinstance(value,str) or not value.strip() or not value.isprintable() or len(value)>96:return None
     return value.strip()
 
+def response_object(raw):
+    if not isinstance(raw,str) or len(raw)>4096:raise ValueError('invalid response')
+    s=raw.strip()
+    m=re.fullmatch(r'\x60{3}(?:json|text|plaintext)?\s*\n(.*?)\n\x60{3}',s,re.S|re.I)
+    return json.loads(m[1].strip() if m else s)
+
 def named_target(raw):
     try:
-        d=json.loads(raw)
+        d=response_object(raw)
         return label_name(d.get('target')) if isinstance(d,dict) else None
     except (ValueError,TypeError):return None
 
@@ -24,6 +30,22 @@ def unique_center(rows,label):
     def norm(s):return ' '.join(re.findall(r'\w+',s.casefold()))
     points={tuple(r['point']) for r in rows if norm(r['name'])==norm(label)}
     return next(iter(points)) if len(points)==1 else None
+
+def corroborated_center(rows,label,point,size):
+    """Only a unique visible actionable control near the proposed position.
+    This saves a second model call, not target validation or user approval.
+    """
+    if not label:return None
+    def norm(s):return ' '.join(re.findall(r'\w+',s.casefold()))
+    matched=[r for r in rows if norm(r['name'])==norm(label)]
+    if len(matched)!=1:return None
+    row=matched[0]
+    if row.get('type') not in ('ControlType.Button','ControlType.MenuItem','ControlType.TabItem','ControlType.Hyperlink','ControlType.CheckBox','ControlType.RadioButton','ControlType.ListItem','ControlType.TreeItem'):return None
+    center=tuple(row['point'])
+    if not all(0<=v<n for v,n in zip(center,size)):return None
+    tolerance=min(24,max(8,round(min(size)*.02)))
+    if max(abs(a-b) for a,b in zip(point,center))>tolerance:return None
+    return center
 
 def crop_box(point,size,width=512,height=384):
     x,y=point;w,h=size

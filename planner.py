@@ -6,6 +6,7 @@ shell, global keyboard shortcuts, or unapproved mutations.
 import asyncio
 import json
 import re
+import time
 from contextlib import aclosing
 from freefall.brain import Brain
 from freefall.commands import Command, parse_line, quote
@@ -13,7 +14,7 @@ from freefall.act.executor import ExecResult
 from freefall.decide.base import Answer
 from freefall.types import Message
 from session import Agent
-from grounding import named_target, label_name, unique_center, grid_point, to_grid, crop_box, checked_crop
+from grounding import named_target, label_name, unique_center, grid_point, to_grid, crop_box, checked_crop, response_object, corroborated_center
 
 def allowed_line(line, can_type=False, can_drag=False, can_enter=False):
     cmd=parse_line(line.strip(),width=1001,height=1001)
@@ -45,8 +46,16 @@ def allowed_line(line, can_type=False, can_drag=False, can_enter=False):
 def structured_line(raw,can_type=False,can_drag=False,can_enter=False):
     """Accept one exact JSON action; never extract commands from prose."""
     try:
-        d=json.loads(raw)
+        d=response_object(raw)
         if not isinstance(d,dict):return None
+        # Some local models add an explanation or emit x/y separately.
+        # Accept only these bounded, unambiguous forms, never additional actions.
+        if 'reason' in d:
+            if not isinstance(d['reason'],str) or len(d['reason'])>400:return None
+            d=dict(d)
+            del d['reason']
+        if set(d)=={'action','x','y','target'} and d['action'] in ('click','double'):
+            d={'action':d['action'],'point':[d['x'],d['y']],'target':d['target']}
         op=d.get('action')
         def point(p):
             if not isinstance(p,list) or len(p)!=2 or any(type(x) is not int or not 0<=x<=1000 for x in p):raise ValueError
@@ -98,6 +107,8 @@ class FullPlanner(Agent):
         self.ui_read=ui_read
         self.unified=bool(unified)
         self.target_label=''
+        self.planning_seconds=None
+        self.planning_calls=0
         self.can_drag=bool(can_drag and not bound)
         self.can_enter=bool(can_enter and not bound)
         self.recovery.max_actions=24
@@ -121,6 +132,8 @@ class FullPlanner(Agent):
             limit+=' type "text" is available only into a verified focused ordinary Edit control; click the field first. Never type secrets or commands for execution.'
         if self.can_enter:limit+=' After typing into the browser address bar, press return is available with separate approval; no other key commands. Never submit a form or password.'
         if self.unified:limit+=' Interpret the complete current user utterance yourself. If it is an informational question or conversational message, use say with the answer, without acting. If the request is negative, ambiguous or insufficiently authorized, say a specific clarification, not a command. Never invent a computer task from a conversational statement. For an explicit task choose the next visible action. Do not change cursor mode or capture scope; explain when the current scope cannot accomplish the goal.'
+        started=time.monotonic()
+        self.planning_calls=0
         feedback='; '.join(self.recovery.notes)
         capabilities=(self.focus is not None,self.can_drag,self.can_enter)
         hint=''
@@ -152,11 +165,13 @@ class FullPlanner(Agent):
                 if attempt>0 and self.unified and hasattr(self.model_api,'refine_target'):
                     from freefall.capture import downscale,encode_jpeg
                     image=encode_jpeg(downscale(self.original,1536),94)
+                self.planning_calls+=1
                 raw=await asyncio.to_thread(self.model_api.visual_step,self.task,self.lang,image,
                     capabilities,history,feedback,hint,self.cancel)
                 if self.cancel.is_set():return
                 line=model_line(raw,*capabilities)
             else:
+                self.planning_calls+=1
                 buffer=''
                 async with aclosing(self.model_api.planner_stream(request,images,self.cancel)) as source:
                     async for chunk in source:
@@ -181,21 +196,24 @@ class FullPlanner(Agent):
                         continue
                     a=cmd.args
                     original_point=grid_point((a['x'],a['y']),self.original.size)
-                    center=unique_center(rows,label) or original_point
-                    box=crop_box(center,self.original.size)
-                    from freefall.capture import encode_jpeg
-                    crop=encode_jpeg(self.original.crop(box),96)
-                    try:
-                        reply=await asyncio.to_thread(self.model_api.refine_target,self.task,self.lang,label,cmd.verb,crop,self.cancel)
-                    except InterruptedError:raise
-                    except (OSError,ValueError,RuntimeError):
-                        reply=''
-                    if self.cancel.is_set():return
-                    corrected=checked_crop(reply,box)
+                    corrected=corroborated_center(rows,label,original_point,self.original.size)
                     if corrected is None:
-                        feedback='The zoom check could not identify the proposed target. Reconsider the visible screen and choose a different target or explain the blocker.'
-                        self.recovery.note(feedback)
-                        continue
+                        center=unique_center(rows,label) or original_point
+                        box=crop_box(center,self.original.size)
+                        from freefall.capture import encode_jpeg
+                        crop=encode_jpeg(self.original.crop(box),96)
+                        self.planning_calls+=1
+                        try:
+                            reply=await asyncio.to_thread(self.model_api.refine_target,self.task,self.lang,label,cmd.verb,crop,self.cancel)
+                        except InterruptedError:raise
+                        except (OSError,ValueError,RuntimeError):
+                            reply=''
+                        if self.cancel.is_set():return
+                        corrected=checked_crop(reply,box)
+                        if corrected is None:
+                            feedback='The zoom check could not identify the proposed target. Reconsider the visible screen and choose a different target or explain the blocker.'
+                            self.recovery.note(feedback)
+                            continue
                     x,y=to_grid(corrected,self.original.size)
                     line=f'{cmd.verb} {x} {y}'
                     cmd=parse_line(line,width=1001,height=1001)
@@ -210,10 +228,12 @@ class FullPlanner(Agent):
                         feedback='That action was already sent on the same screen. Choose another route.'
                         self.recovery.note(feedback)
                         continue
+                self.planning_seconds=time.monotonic()-started
                 yield line+'\n'
                 return
             feedback='Previous response was not a supported action. Use a visible click/double/scroll or ask a specific question. Do not use open or shell.'
             self.recovery.note(feedback)
+        self.planning_seconds=time.monotonic()-started
         self.kill.trigger('no permitted planner command after three attempts')
 
     async def decide(self,questions,**kwargs):

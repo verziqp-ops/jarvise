@@ -641,6 +641,9 @@ class Freefall(Panel):
                 self.busy or self.agent or self.pending or self.repeat_action or
                 self.replacement or self.retired or self.voice_speaking or self.voice_token or
                 now<self.observe_after):return
+        # Keep the frame feed running while listening, but avoid occupying the
+        # single model slot with background descriptions just before a request.
+        if self.stream or self.line.hasFocus() or self.line.text().strip():return
         self.observed_revision=revision
         self.observe_after=now+10
         lang=self.lang()
@@ -1275,9 +1278,10 @@ class Freefall(Panel):
             self.tab(1)
             return
         if kind in ('task','visual'):
-            if kind=='task' and self.secondary and whole_desktop_goal(control.normalize_voice(text)):
+            if self.secondary and whole_desktop_goal(control.normalize_voice(text)):
                 self.say(self.t('Зрозумів: дія з усіма вікнами. Для системного робочого столу вибери основний курсор у налаштуваннях. Я не перемикатиму його сам.','Понял: действие со всеми окнами. Для системного рабочего стола выбери основной курсор в настройках. Я не буду переключать его сам.'))
                 return
+            self.plan_time.clear()
             self.busy=True
             self.say(self.t('Планую перший крок…','Планирую первый шаг…'))
             self.set_status('FREEFALL   /   QWEN3-VL')
@@ -1349,6 +1353,9 @@ class Freefall(Panel):
         self.busy=False
         self.set_status()
         self.idle_at=time.monotonic()
+        elapsed=getattr(self.agent,'planning_seconds',None)
+        if elapsed is not None:
+            self.plan_time.setText(self.t('Планування кроку: ','Планирование шага: ')+f'{elapsed:.1f} s · '+str(self.agent.planning_calls)+self.t(' запит(и) ШІ',' запрос(а) ИИ'))
         if kind=='step':
             try:self.mark(result,'task')
             except StaleTarget:self.replan_agent()
