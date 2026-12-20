@@ -105,7 +105,8 @@ async def launch(cfg,mode,cancel,task='',target=None,notify=None,live_audio=None
                 if cancel.is_set():raise InterruptedError
                 if live_job and live_job.done():
                     live_job.result()
-                    break
+                    if cancel.is_set():raise InterruptedError
+                    raise RuntimeError('Realtime bridge ended unexpectedly')
                 await asyncio.sleep(.1)
             output=result.result()[0].decode('utf8','replace').strip()
             if proc.returncode:raise RuntimeError(output[-500:] or f'Freefall client exit {proc.returncode}')
@@ -126,6 +127,36 @@ def check():
     get_decider(cfg.decider,cfg)
     output=asyncio.run(launch(cfg,'dry-run',threading.Event()))
     if 'brain verified' not in output:raise RuntimeError(output)
+    check_realtime()
+
+def check_realtime():
+    """Packaged end-to-end test with upstream fake backend and fake desktop."""
+    import queue, threading
+    bot=type('Check',(),dict(url='http://127.0.0.1:8000',token='test'))()
+    cfg=config(bot,'uk')
+    cfg.provider='fake:demo'
+    cfg.stt='off'
+    cfg.live_provider='fake:fixture'
+    cfg.grounder=''
+    cancel=threading.Event()
+    audio=queue.Queue()
+    seen=[]
+    def notify(value):
+        if not isinstance(value,str):return
+        if value=='REALTIME · fake:fixture':
+            seen.append('ready')
+            for _ in range(12):audio.put(b'\x00\x20'*480)
+            for _ in range(20):audio.put(b'\x00\x00'*480)
+        elif value.startswith('YOU · ') and 'utterance' in value:
+            seen.append('transcript')
+            cancel.set()
+    async def check():
+        try:
+            await asyncio.wait_for(launch(cfg,'dry-run',cancel,target='FixtureApp',notify=notify,live_audio=audio,test=True),15)
+        except InterruptedError:
+            if not cancel.is_set():raise
+    asyncio.run(check())
+    if seen!=['ready','transcript']:raise RuntimeError('Realtime smoke test failed: '+repr(seen))
 
 def run(bot,mode,task,lang,target,cancel,notify):
     bot.start(cancel)
