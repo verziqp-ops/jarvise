@@ -168,3 +168,5 @@ Second cursor + a selected visible window supports reviewed same-control drag, d
 Additional selected-window actions: approved right clicks and arrow/Home/End/Backspace limited to the verified ordinary edit. Context menus outside the selected window are not automatically added to scope. No arbitrary key sequences. Real third-party compatibility still needs testing.
 
 Standard Win32 Edit selection uses local EM_CHARFROMPOS/EM_SETSEL and EM_REPLACESEL rather than sending a focus-stealing WM_LBUTTONDOWN. RichEdit keeps its current caret; double-click selection in an editor is not implemented. Other applications may still activate themselves in response to a posted mouse message; no claim of universal foreground isolation.
+
+Ordinary Edit drag now uses scoped native text selection without mouse-down; hidden, obstructed and protected fields are rejected. RichEdit coordinate drag is unsupported rather than falling back to a focus-changing gesture. The Windows fixture verifies that standard Edit selection preserves text, foreground window and physical pointer.

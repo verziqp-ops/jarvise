@@ -361,6 +361,15 @@ class TestIndependentWindowInput(unittest.TestCase):
         self.assertEqual(w.GetWindowText(edit).replace('\r\n','\n'),'Привіт\nСві')
         with self.assertRaises(ValueError):bound.typing('oops',threading.Event(),other_edit)
         with self.assertRaises(ValueError):bound.drag_target((40,30),(220,110))
+        # Native text selection uses the local edit caret, not a focus-
+        # stealing mouse-down. The original text and other window stay intact.
+        start,end=(12,12),(40,12)
+        target=bound.drag_target(start,end)
+        bound.drag(start,end,target,threading.Event())
+        w.PumpWaitingMessages()
+        self.assertEqual(previous,(w.GetCursorPos(),w.GetForegroundWindow()))
+        self.assertEqual(w.GetWindowText(edit).replace('\r\n','\n'),'Привіт\nСві')
+        self.assertEqual(w.GetWindowText(other_edit),'')
     def test_drag_messages_stay_in_one_control(self):
         import threading
         from unittest.mock import Mock,patch
@@ -376,6 +385,7 @@ class TestIndependentWindowInput(unittest.TestCase):
         b.process=Mock()
         b.process.GetWindowThreadProcessId.return_value=(2,3)
         b.g.IsWindow.return_value=True
+        b.g.GetClassName.return_value='FixtureControl'
         b.g.ClientToScreen.side_effect=lambda h,p:p
         b.g.ScreenToClient.side_effect=lambda h,p:p
         b.size=Mock(return_value=(200,200))

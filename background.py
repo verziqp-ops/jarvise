@@ -107,7 +107,8 @@ class Bound:
         pos=ct.c_long((x&65535)|((y&65535)<<16)).value
         if kind=='scroll':
             self.g.PostMessage(h,0x20a,ct.c_long((120*n)<<16).value,pos)
-        elif kind=='click' and self.select_edit(h,pos,n):
+        elif kind=='click' and (self.g.GetClassName(h).lower()=='edit' or self.g.GetClassName(h).lower().startswith('richedit')):
+            if not self.select_edit(h,pos,n):raise ValueError('edit is not available for virtual input')
             # Standard Edit handles WM_LBUTTONDOWN by changing foreground
             # focus. The approved field can be selected without that message.
             return
@@ -133,6 +134,14 @@ class Bound:
             raise ValueError('edit message timed out')
         return result.value
 
+    def edit_index(self,focus,packed):
+        length=self.edit_message(focus,0x000E)
+        if length>65534:raise ValueError('document too large for coordinate selection')
+        result=self.edit_message(focus,0x00D7,0,packed)&0xffffffff
+        index=result&0xffff
+        if result==0xffffffff or index>length:raise ValueError('invalid edit coordinate')
+        return index
+
     def select_edit(self,focus,packed,n):
         try:
             self.edit_details(focus)
@@ -144,11 +153,9 @@ class Bound:
         if self.g.GetClassName(focus).lower()=='edit':
             # The system Edit returns a 16-bit character index. For very
             # large documents keep the existing selection instead of guessing.
-            if self.edit_message(focus,0x000E)<=65535:
-                pos=self.edit_message(focus,0x00D7,0,packed)
-                if pos&0xffffffff!=0xffffffff:
-                    index=pos&0xffff
-                    self.edit_message(focus,0x00B1,index,index)
+            if self.edit_message(focus,0x000E)<=65534:
+                index=self.edit_index(focus,packed)
+                self.edit_message(focus,0x00B1,index,index)
         # RichEdit uses different coordinate semantics; keep its caret.
         self.edit_anchor=(focus,self.process.GetWindowThreadProcessId(focus))
         return True
@@ -172,6 +179,18 @@ class Bound:
             x,y=self.g.ScreenToClient(child,self.g.ClientToScreen(self.hwnd,p))
             if not (-32768<=x<=32767 and -32768<=y<=32767):raise ValueError('point out of range')
             return ct.c_long((x&65535)|((y&65535)<<16)).value
+        cls=self.g.GetClassName(child).lower()
+        if cls=='edit' or cls.startswith('richedit'):
+            # Text selection must not simulate mouse-down on an inactive
+            # editor, since the control may focus itself in response.
+            if cls!='edit':raise ValueError('RichEdit background drag not supported')
+            a,b=self.edit_index(child,packet(start)),self.edit_index(child,packet(end))
+            if cancelled.is_set() or self.u.GetAsyncKeyState(27)&0x8000 or self.drag_target(start,end)!=expected:
+                raise InterruptedError('edit selection changed or stopped')
+            self.edit_message(child,0x00B1,min(a,b),max(a,b))
+            self.edit_anchor=(child,identity)
+            self.pos=end
+            return
         self.pos=start
         last_packet=packet(start)
         self.g.PostMessage(child,0x201,1,last_packet)
@@ -206,12 +225,13 @@ class Bound:
         if not (cls=='edit' or cls.startswith('richedit')):
             raise ValueError('unsupported input')
         style=self.g.GetWindowLong(focus,-16)
-        if style & (0x20|0x800) or not self.g.IsWindowEnabled(focus):
+        if style & (0x20|0x800) or not self.g.IsWindowEnabled(focus) or not self.g.IsWindowVisible(focus):
             raise ValueError('protected or read-only input')
         l,t,r,b=self.g.GetWindowRect(focus)
         pos=self.g.ScreenToClient(self.hwnd,((l+r)//2,(t+b)//2))
         w,h=self.size()
         if not (0<=pos[0]<w and 0<=pos[1]<h):raise ValueError('input outside target')
+        if self.child_at(pos)!=focus:raise ValueError('edit obstructed in selected window')
         return focus,pos,style
 
     def typing(self,text,cancelled,expected=None):
