@@ -1,0 +1,50 @@
+name: Freefall Windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Install build tools
+        run: python -m pip install -r requirements.txt
+      - name: Check voice routing and two-window isolation
+        run: python -m unittest -v test_desktop
+      - name: Package offline voice and CPU engines
+        run: python build.py
+      - name: Verify single EXE on a separate E drive
+        shell: pwsh
+        run: |
+          if (Test-Path 'E:\') { throw 'Test drive already in use' }
+          $disk = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'FreefallDisk')
+          subst E: $disk.FullName
+          try {
+            $p = Start-Process -FilePath "$PWD\dist\Freefall.exe" -ArgumentList '--selftest' -Wait -PassThru
+            if ($p.ExitCode -ne 0 -or !(Test-Path 'E:\Freefall\selftest.png')) { throw "Desktop test failed $($p.ExitCode)" }
+            $engine = (Get-ChildItem 'E:\Freefall\App-*' -Directory)[0].FullName
+            & "$engine\speech\whisper-cli.exe" --help
+            if ($LASTEXITCODE) {throw "Whisper failed"}
+            & "$engine\llama\llama-server.exe" --version
+            if ($LASTEXITCODE) {throw "llama.cpp failed"}
+            Get-FileHash dist/Freefall.exe
+          } finally { subst E: /D }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Freefall-Windows-x64
+          path: dist/Freefall.exe
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error

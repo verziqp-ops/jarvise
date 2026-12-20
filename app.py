@@ -1,0 +1,416 @@
+import sys
+import os
+import time
+import threading
+import json
+import queue
+from pathlib import Path
+from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Signal, QTimer, Qt
+from PIL import ImageGrab, ImageChops, ImageStat
+import brain
+import control
+import background
+from view import Panel, Pointer
+from freefall.audio.vad import EnergyVAD, rms_dbfs
+from freefall.act.events import OSEvent
+
+class Freefall(Panel):
+    result=Signal(object,object,object)
+    progress=Signal(str)
+
+    def __init__(self,preview=False):
+        super().__init__()
+        self.preview=preview
+        self.desktop=None if preview else control.Desktop()
+        self.bot=brain.Brain()
+        self.cursor=Pointer()
+        self.stream=self.bound=self.pending=None
+        self.history=[]
+        self.busy=self.downloading=False
+        self.audio=queue.Queue(maxsize=60)
+        self.cancel=threading.Event()
+        self.closed=threading.Event()
+        self.cfg=brain.HOME/'settings.json'
+        try: options=json.loads(self.cfg.read_text('utf8')) if not preview else {}
+        except (OSError,ValueError): options={}
+        self.language.setCurrentIndex(int(options.get('language')=='ru'))
+        self.secondary=options.get('secondary',False)
+        self.device.addItem('',None)
+        if not preview:
+            try:
+                import sounddevice as sd
+                for i,d in enumerate(sd.query_devices()):
+                    if d['max_input_channels'] and sd.query_hostapis(d['hostapi'])['name']=='MME':
+                        self.device.addItem(d['name'],i)
+                        if d['name']==options.get('mic'): self.device.setCurrentIndex(self.device.count()-1)
+            except Exception: pass
+        self.result.connect(self.finish)
+        self.progress.connect(self.modelnote.setText)
+        self.language.currentIndexChanged.connect(self.changed)
+        self.device.currentIndexChanged.connect(self.changed)
+        self.mainmode.clicked.connect(lambda:self.changed(secondary=False))
+        self.extra.clicked.connect(lambda:self.changed(secondary=True))
+        self.refresh.clicked.connect(self.refresh_targets)
+        self.target.activated.connect(self.bind)
+        self.send.clicked.connect(self.send_text)
+        self.line.returnPressed.connect(self.send_text)
+        self.toggle.clicked.connect(self.listen)
+        self.download.clicked.connect(self.download_model)
+        self.approve.clicked.connect(self.confirm)
+        self.reject.clicked.connect(self.abort)
+        self.hotkeys=set()
+        self.clock=QTimer(self)
+        self.clock.timeout.connect(self.tick)
+        self.clock.start(40)
+        self.translate()
+        self.refresh_targets()
+        self.idle_at=time.monotonic()
+
+    def t(self,uk,ru):
+        return ru if self.language.currentIndex() else uk
+
+    def lang(self):
+        return self.t('uk','ru')
+
+    def changed(self,*_,secondary=None):
+        self.abort()
+        if secondary is not None: self.secondary=secondary
+        self.translate()
+        self.refresh_targets()
+        if not self.preview:
+            try:
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,
+                    mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+            except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
+
+    def translate(self):
+        t=self.t
+        self.set_status()
+        self.head.setText(t('Чим допомогти?','Чем помочь?'))
+        self.reply.setText(t('Скажи «Відкрий Google і знайди краба» або запитай, що означає помилка на екрані.','Скажи «Открой Google и найди краба» или спроси, что означает ошибка на экране.'))
+        self.hint.setText(t('Відповіді зʼявляються тут без звуку.','Ответы появляются здесь без звука.'))
+        self.line.setPlaceholderText(t('Напиши команду…','Напиши команду…'))
+        self.langtitle.setText(t('МОВА ГОЛОСУ Й ТЕКСТУ','ЯЗЫК ГОЛОСА И ТЕКСТА'))
+        self.mictitle.setText(t('МІКРОФОН','МИКРОФОН'))
+        self.device.setItemText(0,t('Типовий пристрій Windows','По умолчанию в Windows'))
+        self.modetitle.setText(t('КУРСОР','КУРСОР'))
+        self.mainmode.setText(t('Основний','Основной'))
+        self.extra.setText(t('Додатковий','Второй'))
+        self.maintip.setText(t('Вибери вікно. Фоновий курсор не забирає мишу. Деякі програми не приймають фонові кліки.','Выбери окно. Второй курсор не забирает мышь. Некоторые приложения игнорируют фоновые нажатия.') if self.secondary else t('Керує системною мишею. Для аналізу бере знімок основного монітора за запитом.','Управляет системной мышью. Для анализа делает снимок основного монитора по запросу.'))
+        self.mainmode.setChecked(not self.secondary)
+        self.extra.setChecked(self.secondary)
+        self.target.setVisible(self.secondary)
+        self.refresh.setVisible(self.secondary)
+        self.approve.setText(t('Підтвердити','Подтвердить'))
+        self.reject.setText(t('Скасувати','Отмена'))
+        self.settings.setToolTip(t('Налаштування','Настройки'))
+        self.foot.setText(t('F8   Мікрофон      ·      Esc   Зупинити','F8   Микрофон      ·      Esc   Остановить'))
+        self.model_state()
+
+    def set_status(self,busy=None):
+        t=self.t
+        on=self.stream is not None
+        mode=t('ДРУГИЙ КУРСОР','ВТОРОЙ КУРСОР') if self.secondary else t('ОСНОВНИЙ КУРСОР','ОСНОВНОЙ КУРСОР')
+        self.status.setText(busy or (t('СЛУХАЮ','СЛУШАЮ') if on else t('ЛОКАЛЬНО','ЛОКАЛЬНО'))+'   /   '+mode)
+        self.toggle.setChecked(on)
+        self.toggle.setText(t('Вимкнути мікрофон','Выключить микрофон') if on else t('Увімкнути мікрофон','Включить микрофон'))
+        self.pulse.live(on)
+
+    def model_state(self):
+        if self.downloading: return
+        ok=brain.ready()
+        self.modelnote.setText(self.t('Голос і аналіз екрана готові.','Голос и анализ экрана готовы.') if ok else self.t('Голос готовий. Для запитань і зору завантаж модель один раз.','Голос готов. Для вопросов и зрения загрузи модель один раз.'))
+        self.download.setText(self.t('Встановлено','Установлено') if ok else self.t('Завантажити  ·  2,28 ГБ','Скачать  ·  2,28 ГБ'))
+        self.download.setEnabled(not ok)
+
+    def download_model(self):
+        self.downloading=True
+        self.download.setEnabled(False)
+        self.modelnote.setText('Qwen3-VL   ·   0%')
+        def task():
+            try:
+                brain.install(self.progress.emit,self.closed)
+                self.result.emit(None,'download',True)
+            except Exception:
+                self.result.emit(None,'download',False)
+        threading.Thread(target=task,daemon=True).start()
+
+    def refresh_targets(self):
+        self.bound=None
+        self.clear_pending()
+        self.target.clear()
+        self.target.addItem(self.t('Вибери вікно','Выбери окно'))
+        if self.secondary and not self.preview:
+            for title,key in background.windows(): self.target.addItem(title,key)
+
+    def bind(self,*_):
+        self.abort()
+        self.bound=None
+        if self.target.currentData():
+            try:
+                self.bound=background.Bound(tuple(self.target.currentData()))
+                self.cursor.place(self.bound.global_pos())
+                self.tab(0)
+                self.say(self.t('Працюю у вікні ','Работаю в окне ')+self.target.currentText())
+            except Exception: self.fault()
+
+    def say(self,text):
+        self.head.hide()
+        self.reply.setText(str(text))
+        if self.isMinimized(): self.showNormal()
+        self.tab(0)
+        self.pages.currentWidget().verticalScrollBar().setValue(0)
+
+    def clear_pending(self):
+        self.pending=None
+        self.approve.hide()
+        self.reject.hide()
+        self.cursor.hide()
+
+    def abort(self):
+        self.cancel.set()
+        self.bot.stop()
+        self.busy=False
+        self.clear_pending()
+        if self.stream:
+            self.stream.close()
+            self.stream=None
+        self.set_status()
+        self.reply.setText(self.t('Зупинено.','Остановлено.'))
+
+    def listen(self,*_):
+        if self.stream:
+            self.abort()
+            return
+        if self.preview: return
+        self.tab(0)
+        try:
+            import sounddevice as sd
+            self.audio=queue.Queue(maxsize=60)
+            self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
+            def feed(data,frames,stamp,flags):
+                if not self.busy:
+                    try: self.audio.put_nowait(bytes(data))
+                    except queue.Full: pass
+            self.stream=sd.RawInputStream(device=self.device.currentData(),samplerate=16000,channels=1,
+                    dtype='int16',blocksize=480,callback=feed)
+            self.stream.start()
+        except Exception:
+            self.abort()
+            self.say(self.t('Не вдалося увімкнути мікрофон. Перевір пристрій і дозвіл Windows.','Не удалось включить микрофон. Проверь устройство и разрешение Windows.'))
+        self.set_status()
+
+    def tick(self):
+        if self.preview:return
+        import win32api
+        for key,fn in ((119,self.listen),(27,self.abort)):
+            if win32api.GetAsyncKeyState(key)&0x8000:
+                if key not in self.hotkeys and (key!=27 or self.pending or self.busy or self.stream):
+                    self.hotkeys.add(key)
+                    fn()
+            else: self.hotkeys.discard(key)
+        if self.pending and time.monotonic()>self.pending[0]:
+            self.clear_pending()
+        if not self.busy and self.bot.proc and time.monotonic()-self.idle_at>180:
+            self.bot.stop()
+        if self.bound and self.cursor.isVisible():
+            try: self.cursor.place(self.bound.global_pos())
+            except Exception:
+                self.clear_pending()
+        if self.stream and not self.busy:
+            while not self.audio.empty():
+                pcm=self.audio.get_nowait()
+                self.pulse.level=max(0,(rms_dbfs(pcm)+55)/45)
+                for ev in self.vad.feed(pcm,emit_speech=False):
+                    if ev.kind=='end':
+                        lang=self.lang()
+                        self.work('voice',lambda _:brain.transcribe(ev.pcm,lang))
+                        return
+
+    def work(self,kind,fn):
+        self.busy=True
+        self.cancel=token=threading.Event()
+        self.set_status(self.t('РОЗПІЗНАЮ…','РАСПОЗНАЮ…') if kind=='voice' else 'QWEN3-VL   /   …')
+        def task():
+            try: result=fn(token)
+            except Exception as exc: result=exc
+            if not token.is_set(): self.result.emit(token,kind,result)
+        threading.Thread(target=task,daemon=True).start()
+
+    def finish(self,token,kind,result):
+        if kind=='download':
+            self.downloading=False
+            self.model_state()
+            if not result: self.modelnote.setText(self.t('Перевір мережу та місце на E: і повтори.','Проверь сеть и место на E: и повтори.'))
+            return
+        if token is not self.cancel or token.is_set():return
+        self.busy=False
+        self.idle_at=time.monotonic()
+        self.set_status()
+        try:
+            if isinstance(result,Exception): raise result
+            if kind=='voice':
+                if result and not result.startswith('['): self.command(result)
+            elif kind=='answer':
+                self.history=(self.history+[dict(role='user',content=self.query.text()[:400]),dict(role='assistant',content=result[:600])])[-4:]
+                self.say(result)
+            elif kind in ('locate','point'):
+                self.mark(result,kind)
+            else: self.say(result)
+        except Exception:
+            self.fault()
+
+    def fault(self):
+        self.clear_pending()
+        self.say(self.t('Дію зупинено. Перевір вікно, модель або повтори команду точніше.','Действие остановлено. Проверь окно, модель или повтори команду точнее.'))
+
+    def send_text(self):
+        if self.busy or not self.line.text().strip(): return
+        text=self.line.text().strip()
+        self.line.clear()
+        self.command(text)
+
+    def command(self,text):
+        words=text.lower().strip(' .,!?')
+        if words in ('стоп','скасувати','отмена','зупинись','остановись'):
+            self.abort()
+            return
+        if self.pending and words in ('підтверджую','подтверждаю','підтвердити','подтвердить'):
+            self.confirm()
+            return
+        self.clear_pending()
+        self.query.setText(text)
+        self.query.show()
+        self.tab(0)
+        try:
+            actions=control.parse(text)
+            if not actions or actions[0][0] in ('point','locate','screen'):
+                self.think(text,actions[0][0] if actions else 'answer')
+                return
+            if self.secondary and any(k in ('open','file','web','video','keys') for k,v in actions):
+                self.say(self.t('Для запуску програм, пошуку чи системних клавіш вибери основний курсор.','Для запуска приложений, поиска или системных клавиш выбери основной курсор.'))
+                return
+            if self.secondary and not self.bound and any(k!='volume' for k,v in actions):
+                self.tab(1)
+                self.maintip.setText(self.t('Спочатку вибери вікно для другого курсора.','Сначала выбери окно для второго курсора.'))
+                return
+            for kind,value in actions:
+                self.execute(kind,value)
+            self.say(self.t('Дії надіслано у вибране вікно.','Действия отправлены в выбранное окно.') if self.bound else self.t('Готово.','Готово.'))
+        except Exception: self.fault()
+
+    def execute(self,k,v):
+        d=self.desktop
+        b=self.bound
+        if k in ('web','video','file','open'): control.launch(k,v)
+        elif k=='volume':
+            for _ in range((abs(v)+1)//2):
+                d.keys(('volumeup' if v>0 else 'volumedown',))
+        elif k=='move':
+            pos=b.pos if b else d.pointer()
+            p=tuple(i+j for i,j in zip(pos,v))
+            if b:self.cursor.place(b.shift(p))
+            else:d.move(p)
+        elif k in ('scroll','click'):
+            if b:
+                b.mouse(k,v)
+                self.cursor.place(b.global_pos())
+            else:
+                p=d.pointer()
+                d.mouse(k,v,p,d.target(p))
+        elif k in ('keys','type'):
+            if b:
+                if k!='type': raise ValueError
+                b.typing(v,threading.Event())
+            elif d.pid(d.win.GetForegroundWindow())==os.getpid() and v not in (('mute',),('playpause',)):
+                raise ValueError('focus')
+            elif k=='keys': d.keys(v)
+            else: d.os.post(OSEvent('unicode',text=v))
+
+    def capture(self):
+        if self.secondary:
+            if not self.bound:raise ValueError
+            return self.bound.image()
+        return ImageGrab.grab()
+
+    def think(self,text,kind):
+        if not brain.ready():
+            self.tab(1)
+            self.modelnote.setText(self.t('Для цього запиту завантаж Qwen3-VL.','Для этого запроса загрузи Qwen3-VL.'))
+            return
+        if kind!='answer' and self.secondary and not self.bound:
+            self.tab(1)
+            return
+        self.shot=self.capture() if kind!='answer' else None
+        image=background.jpeg(self.shot.copy()) if self.shot else None
+        self.say(self.t('Аналізую…','Анализирую…'))
+        lang=self.lang()
+        history=self.history.copy() if not image else []
+        self.work(kind,lambda token:self.bot.ask(text,lang,image,kind in ('locate','point'),token,history))
+
+    def verify(self,pos):
+        new=self.capture()
+        if self.shot.size!=new.size:raise ValueError
+        x,y=pos
+        box=(x-26,y-19,x+26,y+19)
+        if max(ImageStat.Stat(ImageChops.difference(self.shot.crop(box),new.crop(box))).mean)>12:
+            raise ValueError('changed')
+
+    def mark(self,result,kind):
+        p=control.location(result,*self.shot.size)
+        self.verify(p)
+        if self.bound:
+            point=self.bound.shift(p)
+            target=self.bound.child()
+        else:
+            point=p
+            target=self.desktop.target(p)
+        self.cursor.place(point)
+        if kind=='point':
+            self.say(self.t('Позначив місце стрілкою.','Отметил место стрелкой.'))
+            return
+        self.pending=(time.monotonic()+25,p,target)
+        self.say(self.t('Перевір стрілку. Скажи «підтверджую» або «стоп».','Проверь стрелку. Скажи «подтверждаю» или «стоп».'))
+        self.approve.show()
+        self.reject.show()
+
+    def confirm(self):
+        if not self.pending:return
+        deadline,p,target=self.pending
+        self.clear_pending()
+        try:
+            if time.monotonic()>deadline:raise ValueError
+            self.verify(p)
+            if self.bound:self.bound.mouse('click',1,target)
+            else:self.desktop.mouse('click',1,p,target)
+            self.say(self.t('Клік надіслано.','Клик отправлен.'))
+        except Exception:self.fault()
+
+    def closeEvent(self,event):
+        self.closed.set()
+        self.abort()
+        self.cursor.close()
+        event.accept()
+
+if __name__=='__main__':
+    if os.name!='nt' or not brain.HOME.is_dir(): sys.exit(2)
+    from freefall._win32 import ensure_dpi_aware
+    ensure_dpi_aware()
+    app=QApplication(sys.argv)
+    window=Freefall()
+    window.show()
+    if '--selftest' in sys.argv:
+        import sounddevice,win32api
+        app.processEvents()
+        assert brain.BIN.drive.upper()=='E:'
+        assert (brain.BIN/'speech/small.bin').stat().st_size>100000000
+        assert (brain.BIN/'llama/llama-server.exe').exists()
+        assert control.parse('відкрий Google і знайди краба')==[('web','краба')]
+        window.settings.click()
+        window.language.setCurrentIndex(1)
+        assert window.language.currentText()=='Русский'
+        window.grab().save(str(brain.HOME/'selftest.png'))
+        window.close()
+    else:
+        sys.exit(app.exec())

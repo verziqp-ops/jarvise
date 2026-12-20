@@ -1,0 +1,154 @@
+"""Freefall instant intents plus Ukrainian and Russian desktop commands."""
+import json
+import os
+import re
+import time
+from pathlib import Path
+from urllib.parse import quote_plus
+
+from freefall import instant
+from freefall.act.events import OSEvent
+from freefall.act.mapping import Mapping
+
+SITES = {'google':'https://www.google.com/', 'youtube':'https://www.youtube.com/',
+         'spotify':'https://open.spotify.com/', 'telegram':'https://web.telegram.org/',
+         'discord':'https://discord.com/app'}
+PROGRAMS = {'блокнот':'notepad.exe','калькулятор':'calc.exe','провідник':'explorer.exe',
+            'проводник':'explorer.exe','paint':'mspaint.exe'}
+SHORTCUTS = {
+    'копіюй|скопіюй|копировать|скопируй':('control','c'),
+    'встав|вставь':('control','v'), 'виділи все|выдели всё|выдели все':('control','a'),
+    'наступна вкладка|следующая вкладка':('control','tab'),
+    'нова вкладка|новая вкладка':('control','t'),
+    'згорни всі вікна|сверни все окна|покажи робочий стіл|покажи рабочий стол':('cmd','m'),
+    'згорни вікно|сверни окно':('cmd','down'), 'розгорни вікно|разверни окно':('cmd','up'),
+    'перемкни вікно|переключи окно':('option','tab'),
+    'пауза|продовж музику|продолжи музыку':('playpause',),
+    'вимкни звук|выключи звук|увімкни звук|включи звук':('mute',),
+}
+ALIASES = {'гугл':'google','ютуб':'youtube','ютюб':'youtube','спотіфай':'spotify',
+           'спотифай':'spotify','телеграм':'telegram','діскорд':'discord','дискорд':'discord'}
+
+def parse(text):
+    s = re.sub(r'\s+', ' ', text.strip()).strip(' .,!?').lower()
+    s = re.sub(r'^(?:фріфол|фрифолл?|freefall|фріфолл|будь ласка|пожалуйста|можеш|можешь)[, ]+', '', s)
+    if not s or re.match(r'^(?:не|ніколи|никогда|не треба|do not|don.t)\s',s):
+        return []
+    s = re.sub(r'(?:^|[ ,]+)(?:пж|будь ласка|пожалуйста)(?:[ ,]+|$)', ' ',s).strip()
+    s = re.sub(r'(?<!\w)('+'|'.join(ALIASES)+r')(?!\w)',lambda m:ALIASES[m[1]],s)
+    if re.match(r'^(?:напиши|надрукуй|введи|напечатай|type) ',s):
+        return [('type',text.strip().split(' ',1)[-1][:400])]
+    if re.match(r'^(?:знайди|найди|пошукай|поищи) (?:файл|файли|файлы|папку)(?: |$)',s):
+        return [('file',re.sub(r'^\S+ \S+\s*','',s))]
+    search = re.fullmatch(r'(?:(?:відкрий|открой|open|запусти) (google|youtube)[, ]+(?:(?:і|и|and) )?(?:(?:потім|потом|then) )?)?(?:найди|знайди|погугли|пошукай|поищи|search for|find) (?:(?:на|в|у|on) (youtube|google|гуглі|гугле|ютубі|ютубе) )?(.+)',s)
+    if search:
+        return [('video' if (search[2] or search[1] or '').startswith(('ют','youtube')) else 'web',search[3])]
+    if re.match(r'^(?:покажи де|покажи где|де на екрані|где на экране|знайди на екрані|найди на экране|наведи на|покажи на екрані|point to) ',s):
+        return [('point',text)]
+    if re.fullmatch(r'(?:натисни|нажми|клікни|кликни|click)(?: тут| здесь| here)?',s):
+        return [('click',1)]
+    if re.match(r'^(натисни|нажми|клікни|кликни|click) ',s):
+        return [('locate',text)]
+    if re.search(r'екран|экран|screen|(?:поясни|объясни|розбери|разбери) (?:цю |эту )?(?:помилку|ошибку)|що тут написано|что тут написано',s):
+        return [('screen',text)]
+    parts = re.split(r'[, ]+(?:(?:і|та|и|and) )?(?:потім|потом|затем|then) |[, ]+(?:і|та|и|and) ',s)
+    if len(parts)>8:
+        return []
+    result=[]
+    for part in parts:
+        a = simple(part.strip(' .,'))
+        if not a:
+            return []
+        result.append(a)
+    return result
+
+def simple(s):
+    name=re.sub(r'^(?:відкрий|открой|запусти|open|launch|увімкни|включи) ','',s)
+    if name in SITES or name in PROGRAMS:
+        return 'open',name
+    for names,keys in SHORTCUTS.items():
+        if s in names.split('|'):
+            return 'keys',keys
+    v=re.fullmatch(r'(зменши?|збільши?|убавь|увеличь|прибавь|уменьши|тихіше|гучніше|тише|громче|зроби тихіше|сделай тише)(?: звук| гучність| громкость)?(?: на (\d{1,3}|десять|пʼять|пять)(?: ?%| відсотків| процентов)?)?',s)
+    if v:
+        n=int(v[2]) if v[2] and v[2].isdigit() else (10 if v[2]=='десять' else 5 if v[2] else 2)
+        if 0<n<=100:
+            return 'volume', n if v[1].startswith(('збіл','увел','приб','гуч','гром')) else -n
+    direction=re.fullmatch(r'(?:перемісти|посунь|перемести|сдвинь|рухай)(?: курсор| мишку| мышь)? (вліво|влево|вправо|праворуч|ліворуч|вгору|вверх|вниз)(?: на (\d{1,4}))?',s)
+    if direction:
+        d=direction[1]
+        n=int(direction[2] or 80)
+        return 'move', (-n,0) if d in ('вліво','влево','ліворуч') else (n,0) if d in ('вправо','праворуч') else (0,n if d=='вниз' else -n)
+    s=re.sub(r'^(?:гортай|листай|прокрути|скроль|скрол|пролистай|прокручуй)(?: сторінку| страницу)? (вниз|вгору|вверх)$',lambda m:'scroll down' if m[1]=='вниз' else 'scroll up',s)
+    s={'збільш масштаб':'zoom in','увеличь масштаб':'zoom in','зменши масштаб':'zoom out','уменьши масштаб':'zoom out','подвійний клік':'double click','двойной клик':'double click'}.get(s,s)
+    a=instant.match(s,platform='windows')
+    if a and a.kind=='scroll' and a.dy:
+        return 'scroll', -3 if a.dy>0 else 3
+    if a and a.kind=='click' and a.button=='left':
+        return 'click',a.count
+    if a and a.kind=='press' and s in ('zoom in','zoom out'):
+        return 'keys',a.keys
+
+def location(reply,w,h):
+    point=json.loads(reply).get('point')
+    if not isinstance(point,list) or len(point)!=2 or not all(type(i) in (float,int) and 0<=i<=1000 for i in point):
+        raise ValueError('point')
+    return tuple(map(int,Mapping(1001,1001,0,0,w,h).to_global(*point)))
+
+def launch(kind,value):
+    if kind=='file':
+        if not value:
+            raise ValueError('name')
+        os.startfile('search-ms:query='+quote_plus(value,safe='').replace('+','%20')+'&crumb=location:'+quote_plus(str(Path.home())).replace('+','%20'))
+    elif kind in ('web','video'):
+        os.startfile(('https://www.google.com/search?q=' if kind=='web' else 'https://www.youtube.com/results?search_query=')+quote_plus(value))
+    elif value in SITES:
+        os.startfile(SITES[value])
+    else:
+        root=Path(os.environ['SystemRoot'])
+        os.startfile(str((root if PROGRAMS[value]=='explorer.exe' else root/'System32')/PROGRAMS[value]))
+
+class Desktop:
+    def __init__(self):
+        import win32gui, win32process
+        from freefall.act.windows import WindowsBackend, VK_NAMES
+        VK_NAMES['playpause']=0xb3
+        self.os=WindowsBackend()
+        self.win=win32gui
+        self.pid=lambda hwnd:win32process.GetWindowThreadProcessId(hwnd)[1]
+        self.size=tuple(self.os._user32.GetSystemMetrics(i) for i in (0,1))
+
+    def keys(self,keys):
+        held=[]
+        try:
+            for key in keys:
+                self.os.post(OSEvent('key_down',key=key))
+                held.append(key)
+        finally:
+            for key in reversed(held):
+                self.os.post(OSEvent('key_up',key=key))
+
+    def target(self,pos):
+        hwnd=self.win.WindowFromPoint(pos)
+        if not hwnd or self.pid(hwnd)==os.getpid():
+            raise ValueError('target')
+        return hwnd,self.pid(hwnd)
+
+    def move(self,pos):
+        pos=tuple(max(0,min(n-1,v)) for n,v in zip(self.size,pos))
+        self.os.post(OSEvent('mouse_move',*pos))
+        return pos
+
+    def pointer(self):
+        return self.win.GetCursorPos()
+
+    def mouse(self,kind,n,pos,target):
+        if self.target(pos)!=target:
+            raise ValueError('changed')
+        if kind=='scroll':
+            self.os.post(OSEvent('scroll',*pos,dy=n))
+        else:
+            for _ in range(n):
+                self.os.post(OSEvent('mouse_down',*pos))
+                self.os.post(OSEvent('mouse_up',*pos))
+                time.sleep(.05)

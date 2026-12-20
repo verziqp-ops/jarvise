@@ -1,0 +1,227 @@
+from PySide6.QtCore import Qt, QPointF, QRectF, QTimer
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QFont
+from PySide6.QtWidgets import QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QComboBox, QStackedWidget, QScrollArea
+import math
+
+STYLE = """
+QWidget {color:#302821;font-family:"Segoe UI", "DejaVu Sans";font-size:14px;}
+QFrame#shell {background:#fff9ef;border:1px solid #e7dccc;border-radius:26px;}
+QLabel#brand {font-size:23px;font-weight:700;letter-spacing:-1px;}
+QLabel#head {font-size:25px;font-weight:650;letter-spacing:-.7px;}
+QLabel#label {font-size:11px;font-weight:650;color:#846f60;letter-spacing:1px;}
+QLabel#info {color:#806f61;font-size:13px;}
+QLabel#reply {font-size:16px;}
+QLabel#query {background:#f5eadb;border-radius:15px;padding:12px;color:#5d4c40;}
+QPushButton {border:0;border-radius:12px;background:#f6ebdd;padding:9px 11px;font-weight:600;}
+QPushButton:hover {background:#f0deca;}
+QPushButton:pressed {background:#f8cfaf;}
+QPushButton#primary {background:#fa6526;color:#201209;font-size:15px;padding:14px;border-radius:17px;}
+QPushButton#primary:hover {background:#ff7c43;}
+QPushButton#primary:checked {background:#342921;color:#fff7ed;}
+QPushButton#mode:checked {background:#ffdcc4;color:#a73b08;border:1px solid #fb995f;}
+QPushButton#send {background:#342921;color:#fff9f0;font-size:19px;}
+QLineEdit,QComboBox {background:#fffdf8;border:1px solid #e5d7c5;border-radius:12px;padding:10px;selection-background-color:#f58043;}
+QLineEdit:focus {border:1px solid #fe7939;}
+QComboBox QAbstractItemView {background:#fff9ef;selection-background-color:#ffdcc4;selection-color:#302821;}
+QScrollArea,QScrollArea > QWidget > QWidget {background:transparent;border:0;}
+QScrollBar:vertical {background:transparent;width:5px;}
+QScrollBar::handle:vertical {background:#e6d6c4;border-radius:2px;min-height:25px;}
+QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0;}
+"""
+
+class Pulse(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(92)
+        self.phase=0
+        self.active=False
+        self.level=0
+        self.timer=QTimer(self)
+        self.timer.timeout.connect(self.tick)
+
+    def tick(self):
+        self.phase+=.18
+        self.update()
+
+    def live(self,on):
+        self.active=on
+        if on:
+            self.timer.start(55)
+        else:
+            self.timer.stop()
+            self.phase=0
+        self.update()
+
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for i in range(-26,27):
+            x=self.width()/2+i*(self.width()-10)/52
+            a=math.exp(-i*i/185)
+            h=1.4+a*(.4+.6*math.cos(i*.38+self.phase)**2)*(14+10*math.sin(i*.6+self.phase)+min(18,self.level*30) if self.active else 17+9*math.sin(i*.6))
+            p.setPen(QPen(QColor('#f86422' if abs(i)<14 else '#f8b184'),3,Qt.SolidLine,Qt.RoundCap))
+            p.drawLine(QPointF(x,46-h),QPointF(x,46+h))
+
+class Logo(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(34,34)
+    def paintEvent(self,e):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor('#fa6526'))
+        p.drawRoundedRect(QRectF(0,0,34,34),11,11)
+        p.setBrush(QColor('#fff9ef'))
+        p.drawPolygon(QPolygonF([QPointF(x,y) for x,y in [(6,8),(28,8),(25,14),(16,14),(23,18),(20,23),(14,19),(10,28)]]))
+
+class Pointer(QWidget):
+    def __init__(self):
+        super().__init__(None, Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|Qt.WindowTransparentForInput|Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setFixedSize(95,57)
+    def place(self,pos):
+        scale=self.screen().devicePixelRatio()
+        self.move(round(pos[0]/scale)-3,round(pos[1]/scale)-3)
+        self.show()
+    def paintEvent(self,e):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setBrush(QColor('#f95c15'))
+        p.setPen(QPen(QColor('white'),2))
+        p.drawPolygon(QPolygonF([QPointF(x,y) for x,y in [(3,3),(28,16),(17,18),(11,28)]]))
+        p.setPen(Qt.NoPen)
+        p.drawRoundedRect(QRectF(18,25,70,24),10,10)
+        p.setPen(QColor('#ffffff'))
+        p.setFont(QFont("Segoe UI",9,QFont.Bold))
+        p.drawText(QRectF(18,25,70,24),Qt.AlignCenter,'Freefall')
+
+def row(*items):
+    layout=QHBoxLayout()
+    layout.setSpacing(8)
+    for w in items:
+        if w is None: layout.addStretch()
+        else: layout.addWidget(w)
+    return layout
+
+def label(kind='',text=''):
+    w=QLabel(text)
+    w.setObjectName(kind)
+    w.setTextFormat(Qt.PlainText)
+    w.setWordWrap(True)
+    return w
+
+def button(text='',kind=''):
+    w=QPushButton(text)
+    w.setObjectName(kind)
+    w.setCursor(Qt.PointingHandCursor)
+    return w
+
+class Panel(QWidget):
+    def __init__(self):
+        super().__init__(None,Qt.Window|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint)
+        self.setWindowTitle('Freefall')
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setStyleSheet(STYLE)
+        self.setFixedWidth(374)
+        outer=QVBoxLayout(self)
+        outer.setContentsMargins(0,0,0,0)
+        shell=QFrame()
+        shell.setObjectName('shell')
+        outer.addWidget(shell)
+        box=QVBoxLayout(shell)
+        box.setContentsMargins(22,21,22,21)
+        box.setSpacing(14)
+        self.logo=Logo()
+        self.settings=button('⚙')
+        self.mini=button('—')
+        self.quit=button('×')
+        for b in (self.settings,self.mini,self.quit):
+            b.setFixedSize(34,34)
+            b.setStyleSheet('font-size:18px;padding:0')
+        title=label('brand','Freefall')
+        title.setWordWrap(False)
+        box.addLayout(row(self.logo,title,None,self.settings,self.mini,self.quit))
+        self.status=label('label')
+        box.addWidget(self.status)
+        self.pages=QStackedWidget()
+        box.addWidget(self.pages,1)
+        for attr in ['home','prefs']:
+            pane=QWidget()
+            area=QScrollArea()
+            area.setWidgetResizable(True)
+            area.setWidget(pane)
+            area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.pages.addWidget(area)
+            col=QVBoxLayout(pane)
+            col.setSpacing(12)
+            col.setContentsMargins(0,0,6,0)
+            setattr(self,attr,col)
+        self.pulse=Pulse()
+        self.head=label('head')
+        self.query=label('query')
+        self.query.hide()
+        self.reply=label('reply')
+        self.reply.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.approve=button()
+        self.reject=button()
+        self.approve.hide()
+        self.reject.hide()
+        for w in (self.pulse,self.head,self.query,self.reply): self.home.addWidget(w)
+        self.home.addLayout(row(self.approve,self.reject))
+        self.home.addStretch()
+        self.hint=label('info')
+        self.home.addWidget(self.hint)
+        self.line=QLineEdit()
+        self.line.setMaxLength(1200)
+        self.send=button('↑','send')
+        self.send.setFixedSize(42,42)
+        self.home.addLayout(row(self.line,self.send))
+        self.language=QComboBox()
+        self.language.addItems(['Українська','Русский'])
+        self.device=QComboBox()
+        self.langtitle=label('label')
+        self.mictitle=label('label')
+        self.modetitle=label('label')
+        self.maintip=label('info')
+        self.mainmode=button('','mode')
+        self.extra=button('','mode')
+        for b in (self.mainmode,self.extra): b.setCheckable(True)
+        for w in (self.langtitle,self.language,self.mictitle,self.device,self.modetitle): self.prefs.addWidget(w)
+        self.prefs.addLayout(row(self.mainmode,self.extra))
+        self.target=QComboBox()
+        self.refresh=button('↻')
+        self.target.setMinimumWidth(225)
+        self.target.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.device.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.prefs.addLayout(row(self.target,self.refresh))
+        self.prefs.addWidget(self.maintip)
+        self.prefs.addWidget(label('label','WHISPER SMALL   /   QWEN3-VL 2B'))
+        self.modelnote=label('info')
+        self.download=button()
+        self.prefs.addWidget(self.modelnote)
+        self.prefs.addWidget(self.download)
+        self.prefs.addWidget(label('info',r'E:\Freefall   ·   CPU'))
+        self.prefs.addStretch()
+        self.toggle=button('','primary')
+        self.toggle.setCheckable(True)
+        box.addWidget(self.toggle)
+        self.foot=label('info')
+        self.foot.setAlignment(Qt.AlignCenter)
+        box.addWidget(self.foot)
+        self.settings.clicked.connect(lambda:self.tab(1-self.pages.currentIndex()))
+        self.mini.clicked.connect(self.showMinimized)
+        self.quit.clicked.connect(self.close)
+        g=self.screen().availableGeometry()
+        self.resize(374,min(658,g.height()-30))
+        self.move(g.right()-self.width()-16,g.bottom()-self.height()-14)
+
+    def mousePressEvent(self,e):
+        if e.position().y()<72 and e.button()==Qt.LeftButton:
+            self.windowHandle().startSystemMove()
+
+    def tab(self,n):
+        self.pages.setCurrentIndex(n)
+        self.settings.setText('‹' if n else '⚙')
