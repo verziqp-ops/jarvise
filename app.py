@@ -17,6 +17,7 @@ from planner import FullPlanner
 from live_actions import RepeatAction, repeat_text, is_stop
 from local_live import ScreenFeed
 from recovery import StaleTarget
+from listener import route, release_idle
 from view import Panel, Pointer
 from freefall.audio.vad import EnergyVAD, rms_dbfs
 from freefall.act.events import OSEvent
@@ -37,6 +38,10 @@ class Freefall(Panel):
         self.stream=self.bound=self.pending=None
         self.pending_text=None
         self.history=[]
+        self.active_task=''
+        self.last_task_status=''
+        self.listener_status=''
+        self.status_at=0.0
         self.agent=None
         self.worker=None
         self.retired=[]
@@ -46,6 +51,7 @@ class Freefall(Panel):
         self.voice_token=None
         self.partial_token=None
         self.partial_at=0.0
+        self.partial_worker=None
         self.screen_feed=None
         self.observing=False
         self.observed_revision=-1
@@ -56,7 +62,7 @@ class Freefall(Panel):
         self.repeat_action=None
         self.shot=None
         self.busy=self.downloading=False
-        self.audio=queue.Queue(maxsize=60)
+        self.audio=queue.Queue(maxsize=40)
         self.cancel=threading.Event()
         self.closed=threading.Event()
         self.cfg=brain.HOME/'settings.json'
@@ -157,7 +163,7 @@ class Freefall(Panel):
         self.extra.setChecked(self.secondary)
         self.target.setVisible(True)
         self.refresh.setVisible(True)
-        self.live_mode.setText(t('LIVE · локальний голос','LIVE · локальный голос'))
+        self.live_mode.setText(t('LIVE · слухач + планувальник','LIVE · слушатель + планировщик'))
         self.screen_mode.setText(t('LIVE · аналіз екрана (локально)','LIVE · анализ экрана (локально)'))
         self.repeat_mode.setText(t('Повторювати до зупинки','Повторять до остановки'))
         self.realtime_mode.setText('Realtime Live · Gemini (online)')
@@ -279,6 +285,8 @@ class Freefall(Panel):
     def say(self,text):
         self.head.hide()
         self.reply.setText(str(text))
+        if not self.busy and not self.agent and not self.pending and not self.repeat_action:
+            self.last_task_status=str(text)[:300]
         if self.isMinimized(): self.showNormal()
         self.tab(0)
         self.pages.currentWidget().verticalScrollBar().setValue(0)
@@ -348,7 +356,7 @@ class Freefall(Panel):
                 self.replacement or self.retired or self.voice_speaking or self.voice_token or
                 now<self.observe_after):return
         self.observed_revision=revision
-        self.observe_after=now+4
+        self.observe_after=now+10
         lang=self.lang()
         self.observing=True
         self.screen_note.setText(self.t('Екран · аналізую зміни…','Экран · анализирую изменения…'))
@@ -361,7 +369,7 @@ class Freefall(Panel):
         self.partial_note.clear()
 
     def start_partial(self,pcm,lang,turbo):
-        if self.partial_token:return
+        if self.partial_token or (self.partial_worker and self.partial_worker.is_alive()):return
         token=self.partial_token=threading.Event()
         preference=self.gpu.currentData()
         self.partial_at=time.monotonic()
@@ -369,7 +377,8 @@ class Freefall(Panel):
             try:result=brain.transcribe(pcm,lang,turbo,cancelled=token,preference=preference)
             except Exception:result=''
             if not token.is_set():self.partial_event.emit(token,result)
-        threading.Thread(target=task,daemon=True).start()
+        self.partial_worker=threading.Thread(target=task,daemon=True)
+        self.partial_worker.start()
 
     def finish_partial(self,token,result):
         if token is not self.partial_token or token.is_set():return
@@ -413,7 +422,7 @@ class Freefall(Panel):
         notice=self.t('Google отримуватиме голос і зображення вікон процесу ','Google будет получать голос и изображения окон процесса ')+target+'\n'+self.t('Можлива оплата API. Закрий інші вікна цієї програми, приватні дані та вкладки. Режим діє до Esc або завершення сеансу. Дозволити?','Возможна оплата API. Закрой другие окна программы, личные данные и вкладки. Режим работает до Esc или завершения сеанса. Разрешить?')
         if QMessageBox.question(self,'Gemini Realtime Live',notice,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         self.abort()
-        audio=queue.Queue(maxsize=60)
+        audio=queue.Queue(maxsize=40)
         self.realtime_audio=audio
         self.native_active=True
         self.realtime_mode.setText('Realtime Live · STOP')
@@ -458,6 +467,9 @@ class Freefall(Panel):
         self.native_active=False
         self.native_pointer=False
         self.replacement=None
+        self.active_task=''
+        self.last_task_status=self.t('Зупинено.','Остановлено.')
+        self.listener_note.clear()
         self.repeat_requested=False
         if self.repeat_action:self.repeat_action.stop()
         self.repeat_action=None
@@ -490,7 +502,7 @@ class Freefall(Panel):
         self.tab(0)
         try:
             import sounddevice as sd
-            self.audio=queue.Queue(maxsize=60)
+            self.audio=queue.Queue(maxsize=40)
             self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
             def feed(data,frames,stamp,flags):
                 if not self.authorizing and (not self.busy or self.live_enabled or self.observing) and not self.voice_token:
@@ -506,7 +518,10 @@ class Freefall(Panel):
 
     def tick(self):
         if self.preview:return
-        self.gpu_note.setText('Qwen: '+self.bot.backend+'  ·  Whisper: '+brain.speech_backend)
+        now=time.monotonic()
+        if now>=self.status_at:
+            self.gpu_note.setText('Qwen: '+self.bot.backend+'  ·  Whisper: '+brain.speech_backend)
+            self.status_at=now+1
         import win32api
         for key,fn in ((119,self.listen),(27,self.abort)):
             if win32api.GetAsyncKeyState(key)&0x8000:
@@ -523,7 +538,7 @@ class Freefall(Panel):
             self.command(text)
         if self.pending and time.monotonic()>self.pending[0]:
             self.abort()
-        if not self.busy and self.bot.proc and time.monotonic()-self.idle_at>180:
+        if self.bot.proc and release_idle(now,self.idle_at, self.busy or self.agent or self.pending or self.replacement or self.native_active,self.retired):
             self.bot.stop()
         if self.bound and self.cursor.isVisible() and not self.native_active and not self.native_pointer:
             try: self.cursor.place(self.bound.global_pos())
@@ -551,7 +566,7 @@ class Freefall(Panel):
                         return
             if self.live_enabled and self.voice_speaking and not self.partial_token:
                 chunk=self.vad.utterance()
-                if len(chunk)>=48000 and time.monotonic()-self.partial_at>=1.5:
+                if len(chunk)>=64000 and time.monotonic()-self.partial_at>=3:
                     self.start_partial(chunk,'auto' if self.detect.isChecked() else self.lang(),self.turbo.isChecked())
         self.tick_repeat()
         self.tick_screen()
@@ -575,25 +590,48 @@ class Freefall(Panel):
             else:self.say(self.t('Не розчув. Повтори команду.','Не расслышал. Повтори команду.'))
             return
         self.edit.show()
-        self.dispatch_live(result)
+        self.dispatch_live(result,spoken=True)
 
-    def dispatch_live(self,text):
-        if is_stop(text):
+    def dispatch_live(self,text,spoken=False):
+        active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
+        kind,payload=route(text,active, bool(self.pending))
+        if kind=='stop':
             self.abort()
             return
-        if self.pending and text.lower().strip(' .,!?') in ('підтверджую','подтверждаю','підтвердити','подтвердить'):
+        if kind=='approve':
             self.confirm()
             return
-        if self.busy or self.agent or self.pending or self.repeat_action or self.replacement or self.retired:
+        if kind=='status':
+            if active:
+                msg=self.t('Виконую: ','Выполняю: ')+(self.active_task or self.query.text())[:160]
+                if self.pending:msg+=' · '+self.t('чекаю підтвердження','жду подтверждения')
+            else:msg=self.last_task_status or self.t('Немає активного завдання.','Нет активной задачи.')
+            self.listener_note.setText(msg)
+            return
+        if kind=='no_pending':
+            self.listener_note.setText(self.t('Немає дії для підтвердження.','Нет действия для подтверждения.'))
+            return
+        if kind=='greeting':
+            self.listener_note.setText(self.t('На зв’язку.','На связи.'))
+            return
+        if kind=='busy':
+            self.listener_note.setText(self.t('Завдання триває. Для заміни скажи «зміни завдання: …».','Задача продолжается. Для замены скажи «измени задачу: …».'))
+            return
+        if not payload:return
+        # Background conversation is not automatically a computer command.
+        if spoken and kind=='task' and not control.action_request(payload) and not control.parse(payload):
+            self.listener_note.setText(self.t('Для дії скажи конкретну команду; для питання введи текст.','Для действия скажи конкретную команду; для вопроса введи текст.'))
+            return
+        if kind=='replace' or self.observing or self.retired:
             was_repeat=bool(self.repeat_action or self.repeat_requested or (self.pending and self.pending[3]=='repeat'))
             self.abort(keep_mic=True)
             if was_repeat:
-                actions=control.parse(repeat_text(text))
+                actions=control.parse(repeat_text(payload))
                 if len(actions)!=1 or actions[0][0] not in ('click','scroll','locate'):
                     self.repeat_mode.setChecked(False)
-            self.replacement=text
+            self.replacement=payload
             self.set_status()
-        else:self.command(text)
+        else:self.command(payload)
 
     def tick_repeat(self):
         action=self.repeat_action
@@ -705,7 +743,7 @@ class Freefall(Panel):
             self.voice_token=None
         if self.stream:
             self.voice_speaking=False
-            self.audio=queue.Queue(maxsize=60)
+            self.audio=queue.Queue(maxsize=40)
             self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
         self.edit.hide()
         self.line.clear()
@@ -732,6 +770,8 @@ class Freefall(Panel):
                 self.fault(exc)
                 return
         self.repeat_requested=False
+        self.active_task=text[:400]
+        self.listener_note.clear()
         self.query.setText(text)
         self.query.show()
         self.tab(0)

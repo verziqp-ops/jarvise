@@ -1,0 +1,20 @@
+"""Small local conversational dispatcher. No model inference or input posting."""
+import re
+from live_actions import is_stop
+
+APPROVE={'підтверджую','подтверждаю','підтвердити','подтвердить','confirm'}
+STATUS={'статус','що робиш','що ти робиш','як справи із завданням','як завдання','що з завданням','чи готово','ти ще працюєш','що зараз робиш','що ти зараз робиш','що зараз відбувається','как задача','что делаешь','что ты делаешь','ты еще работаешь','готово ли','status','what are you doing','are you done'}
+def route(text,active=False,pending=False):
+    raw=text.strip()
+    normalized=' '.join(raw.lower().strip(' .,!?').split())
+    if is_stop(raw):return 'stop',''
+    if normalized in APPROVE:return ('approve' if pending else 'no_pending'),''
+    if normalized in STATUS:return 'status',''
+    if normalized in ('привіт','привет','hello','дякую','спасибо','thanks'):return 'greeting',normalized
+    match=re.match(r'^(?:заміни завдання|зміни завдання|замість цього|нове завдання|замени задачу|измени задачу|вместо этого|replace task)\s*[:,]?\s+(.+)$',raw,re.I)
+    if match:return 'replace',match[1].strip()
+    if active:return 'busy',raw
+    return 'task',raw
+
+def release_idle(now,last,active,retired,seconds=90):
+    return not active and not retired and now-last>=seconds

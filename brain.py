@@ -15,6 +15,7 @@ from pathlib import Path
 import acceleration
 
 speech_backend='CPU'
+_speech_lock=threading.Lock()
 
 HOME = Path(r"E:\Freefall")
 BIN = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
@@ -27,6 +28,18 @@ HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 TURBO = [('ggml-large-v3-turbo-q5_0.bin',574041195,'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2')]
 
 def transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
+    token=cancelled or threading.Event()
+    # Never load two Whisper processes together. Cancelled partial decoding
+    # releases the slot before the final utterance starts.
+    while not token.is_set():
+        if _speech_lock.acquire(timeout=.05):
+            try:
+                if token.is_set():raise InterruptedError
+                return _transcribe(pcm,lang,turbo,token,preference)
+            finally:_speech_lock.release()
+    raise InterruptedError
+
+def _transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
     global speech_backend
     token=cancelled or threading.Event()
     with tempfile.TemporaryDirectory(dir=HOME/'Temp') as td:
@@ -107,12 +120,14 @@ class Brain:
         self.backend='idle'
         self.lock = threading.Lock()
         self.start_lock=threading.Lock()
+        self.retiring=None
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def stop(self):
         with self.lock:
             if self.proc and self.proc.poll() is None:
                 self.proc.terminate()
+                self.retiring=self.proc
             self.proc = None
             self.backend='idle'
 
@@ -123,6 +138,14 @@ class Brain:
             if cancelled.is_set():raise InterruptedError
             with self.lock:
                 if self.proc and self.proc.poll() is None:return
+                retired=self.retiring
+            if retired is not None:
+                try:retired.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    retired.kill()
+                    retired.wait(timeout=5)
+                with self.lock:
+                    if self.retiring is retired:self.retiring=None
             last=None
             for backend,server,layers in acceleration.qwen_candidates(BIN,self.preference):
                 if cancelled.is_set():raise InterruptedError
@@ -160,6 +183,14 @@ class Brain:
                     self.stop()
                     if cancelled.is_set() or isinstance(exc,InterruptedError):raise InterruptedError from exc
                     if backend=='CPU':raise
+                    with self.lock:retired=self.retiring
+                    if retired is not None:
+                        try:retired.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            retired.kill()
+                            retired.wait(timeout=5)
+                        with self.lock:
+                            if self.retiring is retired:self.retiring=None
             raise RuntimeError('No model engine') from last
 
     async def planner_stream(self,messages,images,cancelled):

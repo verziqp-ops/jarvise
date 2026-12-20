@@ -89,7 +89,7 @@ class TestCursorLifecycle(unittest.TestCase):
         from app import Freefall
         from types import SimpleNamespace
         from unittest.mock import Mock
-        ui=SimpleNamespace(pending=object(),approve=Mock(),reject=Mock(),cursor=Mock(),bound=object())
+        ui=SimpleNamespace(pending=object(),pending_text=None,approve=Mock(),reject=Mock(),cursor=Mock(),bound=object())
         Freefall.clear_pending(ui)
         self.assertIsNone(ui.pending)
         ui.cursor.hide.assert_not_called()
@@ -251,3 +251,59 @@ class TestFullPlanner(unittest.TestCase):
         agent.stop()
         agent.outbox.get(timeout=15)
         self.assertEqual(agent.history,[])
+
+class TestListener(unittest.TestCase):
+    def test_routing_does_not_replace_on_small_talk(self):
+        from listener import route
+        self.assertEqual(route('що робиш?',True),('status',''))
+        self.assertEqual(route('привіт',True),('greeting','привіт'))
+        self.assertEqual(route('відкрий Google',True)[0],'busy')
+        self.assertEqual(route('зміни завдання: відкрий Google',True),('replace','відкрий Google'))
+        self.assertEqual(route('стоп',True),('stop',''))
+        self.assertEqual(route('підтверджую',True,True),('approve',''))
+        self.assertEqual(route('підтверджую',True,False),('no_pending',''))
+    def test_idle_release(self):
+        from listener import release_idle
+        self.assertFalse(release_idle(100,0,True,[]))
+        self.assertFalse(release_idle(100,0,False,[object()]))
+        self.assertFalse(release_idle(89,0,False,[]))
+        self.assertTrue(release_idle(90,0,False,[]))
+    def test_single_speech_process(self):
+        import brain,threading,time
+        from unittest.mock import patch
+        entered=threading.Event()
+        release=threading.Event()
+        token=threading.Event()
+        calls=[]
+        def fake(*args):
+            calls.append(1)
+            entered.set()
+            release.wait(2)
+            return 'ok'
+        def second():
+            try:brain.transcribe(b'', 'uk',cancelled=token)
+            except InterruptedError:pass
+        with patch.object(brain,'_transcribe',side_effect=fake):
+            a=threading.Thread(target=lambda:brain.transcribe(b'','uk'))
+            a.start()
+            self.assertTrue(entered.wait(2))
+            b=threading.Thread(target=second)
+            b.start()
+            time.sleep(.1)
+            token.set()
+            b.join(2)
+            release.set()
+            a.join(2)
+        self.assertFalse(b.is_alive())
+        self.assertEqual(calls,[1])
+    def test_screen_comparison_is_small(self):
+        from local_live import ScreenFeed
+        feed=ScreenFeed(lambda:Image.new('RGB',(1920,1080),'white'))
+        feed.sample()
+        self.assertEqual(feed.changed.size,(160,90))
+        self.assertEqual(feed.snapshot()[1].size,(1920,1080))
+        for _ in range(5):feed.sample()
+        self.assertEqual(feed.revision,1)
+        self.assertEqual(feed.quiet,5)
+        feed.stop()
+        self.assertIsNone(feed.changed)

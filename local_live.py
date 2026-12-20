@@ -11,6 +11,8 @@ class ScreenFeed:
         self.lock=threading.Lock()
         self.image=None
         self.changed=None
+        self.last_size=None
+        self.quiet=0
         self.revision=0
         self.stamp=0.0
         self.error=None
@@ -21,10 +23,17 @@ class ScreenFeed:
         if self.cancel.is_set():return
         with self.lock:
             if self.cancel.is_set():return
-            fraction,_=diff_box(self.changed,im)
-            if self.changed is None or fraction>=.003:
+            # Keep only one full-resolution frame and a tiny grayscale
+            # comparison image. Never store a second full screenshot.
+            size=im.size
+            tiny=im.convert('L').resize((160,max(1,round(size[1]*160/size[0]))))
+            fraction,_=diff_box(self.changed,tiny)
+            if self.changed is None or self.last_size!=size or fraction>=.003:
                 self.revision+=1
-                self.changed=im.copy()
+                self.changed=tiny
+                self.last_size=size
+                self.quiet=0
+            else:self.quiet=min(12,self.quiet+1)
             self.image=im
             self.stamp=time.monotonic()
 
@@ -35,7 +44,8 @@ class ScreenFeed:
                 except Exception as exc:
                     with self.lock:self.error=str(exc) or type(exc).__name__
                     return
-                if self.cancel.wait(self.interval):return
+                delay=min(2.0,self.interval*(1+self.quiet//4))
+                if self.cancel.wait(delay):return
         self.thread=threading.Thread(target=run,daemon=True)
         self.thread.start()
         return self
