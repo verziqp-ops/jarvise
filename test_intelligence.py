@@ -182,3 +182,15 @@ class EvidenceAndLatency(unittest.TestCase):
         self.assertEqual(observed_change(a,b.resize((800,600)),(960,540)),'geometry_changed')
         self.assertFalse(ActionReceipt().text_verified)
         self.assertTrue(ActionReceipt(text_verified=True).text_verified)
+
+
+    def test_voice_benchmark_scores_aggregate_without_text(self):
+        import sys
+        from pathlib import Path
+        from unittest.mock import patch
+        root=str(Path(__file__).resolve().parent/'training')
+        with patch.object(sys,'path',[root,*sys.path]):
+            from voice_benchmark import summarize
+        self.assertEqual(summarize([dict(errors=1,words=4,seconds=2,rtf=.5,failed=False),
+                                    dict(errors=2,words=6,seconds=4,rtf=1,failed=True)]),
+            dict(cases=2,WER=.3,failures=1,p50_seconds=3,p95_seconds=4,mean_rtf=.75))

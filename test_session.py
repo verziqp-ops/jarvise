@@ -23,6 +23,7 @@ class TestSession(unittest.TestCase):
         self.assertEqual(name,'finished',repr(r))
         self.assertEqual(r.status,'done')
         self.assertGreaterEqual(r.verified_p,.5)
+        self.assertEqual(a.observations,[('click',(400,300),'target_region_changed')])
 
     def test_replan_and_stop(self):
         a=self.agent('{"action":"done","text":"OK"}','{"complete":false}','{"action":"down","point":[500,500]}')

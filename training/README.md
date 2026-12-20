@@ -17,3 +17,5 @@ Use your own explicitly consented recordings, not synthetic TTS or other people'
 `python training/voice_benchmark.py --manifest E:/Freefall/private-voice/manifest.json --runtime <extracted-runtime-folder> --device auto`
 
 Run again with `--device cpu` for CPU comparison. Already installed Small/Turbo only; missing Turbo is reported, not downloaded. The benchmark reports aggregate WER, empty results, initial inference, p50/p95, real-time factor and backend; it does not output transcript text or paths, record audio, or send anything over the network. Use a separate held-out set before any model promotion. This script is a development tool, not yet a button in the packaged EXE. No live benchmark has been executed here.
+
+See [ACCEPTANCE.md](ACCEPTANCE.md) for the unrun single-agent Windows acceptance protocol and explicit success criteria.

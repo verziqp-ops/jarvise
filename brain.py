@@ -48,12 +48,22 @@ def partial_worthwhile(pcm_bytes=56000):
 def preview_transcribe(pcm,lang,cancelled):
     # No engine start, no CLI fallback, no waiting for the inference lock.
     if cancelled.is_set() or not partial_worthwhile(len(pcm)) or not _speech_lock.acquire(blocking=False):return ''
+    started=None
+    config=None
     try:
         if cancelled.is_set() or not partial_worthwhile(len(pcm)):return ''
+        with _warm.lock:config=_warm.config
+        started=time.monotonic()
         result,_=_warm.infer(pcm,lang,cancelled)
         return result
     except (OSError,RuntimeError,ValueError,InterruptedError):return ''
-    finally:_speech_lock.release()
+    finally:
+        # A slow or cancelled preview also counts against the budget.
+        # Do not carry observations across a restarted engine.
+        if started is not None:
+            with _warm.lock:current=_warm.config
+            if config is not None and current==config:_speech_budget.observe(config,len(pcm)/32000,time.monotonic()-started)
+        _speech_lock.release()
 
 def speech_status():
     with _warm.lock:
