@@ -326,3 +326,47 @@ class TestListener(unittest.TestCase):
         ui.confirm.assert_called_once()
         Freefall.dispatch_live(ui,'стоп',spoken=True)
         ui.abort.assert_called_once()
+
+class TestContextMemory(unittest.TestCase):
+    def test_notes_only_persist_and_scope(self):
+        from context_memory import ContextMemory
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as td:
+            path=Path(td)/'notes.json'
+            m=ContextMemory(path)
+            m.save_notes(['Use Ukrainian','Use Ukrainian'])
+            m.record(('window',1),'task','Open settings','Screen completion verified','verified')
+            m.record(('window',2),'answer','Other question','Other answer','answer')
+            self.assertIn('Open settings',m.prompt(('window',1)))
+            self.assertNotIn('Other answer',m.prompt(('window',1)))
+            self.assertEqual(m.recent_task(('window',1)),'Open settings')
+            self.assertIsNone(m.recent_task(('window',2)))
+            self.assertNotIn('Open settings',path.read_text('utf8'))
+            self.assertEqual(ContextMemory(path).notes,['Use Ukrainian'])
+            self.assertIsNone(ContextMemory(path).recent_task(('window',1)))
+            m.set_enabled(False)
+            self.assertEqual(m.prompt(('window',1)),'')
+            self.assertTrue(path.exists())
+            m.clear()
+            self.assertFalse(path.exists())
+    def test_limits_and_sensitive_notes(self):
+        from context_memory import ContextMemory,MAX_PROMPT,MAX_RECORDS
+        m=ContextMemory(None)
+        with self.assertRaises(ValueError):m.save_notes(['password: abc'])
+        with self.assertRaises(ValueError):m.save_notes(['a'*161])
+        m.save_notes(['Short note'])
+        for i in range(50):m.record('desktop','answer','question '+str(i),'a'*350,'answer')
+        m.record('desktop','task','API key example','example','sent')
+        self.assertEqual(len(m.records),MAX_RECORDS)
+        self.assertLessEqual(len(m.prompt('desktop')),MAX_PROMPT)
+        self.assertNotIn('API key',m.prompt('desktop'))
+    def test_disabled_does_not_record(self):
+        from context_memory import ContextMemory
+        m=ContextMemory(None,False)
+        m.record('desktop','task','Open settings','verified','verified')
+        self.assertEqual(len(m.records),0)
+        self.assertEqual(m.prompt('desktop'),'')
+    def test_listener_recall_is_read_only(self):
+        from listener import route
+        self.assertEqual(route('попереднє завдання'),('recall',''))

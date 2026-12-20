@@ -10,6 +10,7 @@ def route(text,active=False,pending=False):
     if is_stop(raw):return 'stop',''
     if normalized in APPROVE:return ('approve' if pending else 'no_pending'),''
     if normalized in STATUS:return 'status',''
+    if normalized in ('попереднє завдання','що було минулого разу','що було попереднім завданням','прошлая задача','предыдущая задача','last task'):return 'recall',''
     if normalized in ('привіт','привет','hello','дякую','спасибо','thanks'):return 'greeting',normalized
     match=re.match(r'^(?:заміни завдання|зміни завдання|замість цього|нове завдання|замени задачу|измени задачу|вместо этого|replace task)\s*[:,]?\s+(.+)$',raw,re.I)
     if match:return 'replace',match[1].strip()
