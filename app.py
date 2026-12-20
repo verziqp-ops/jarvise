@@ -45,6 +45,7 @@ class Freefall(Panel):
         self.cursor=Pointer()
         self.stream=self.bound=self.pending=None
         self.pending_text=None
+        self.browser_typed_target=None
         self.memory_scope=None
         self.active_task=''
         self.last_task_status=''
@@ -1092,6 +1093,7 @@ class Freefall(Panel):
                 self.fault(exc)
                 return
         self.repeat_requested=False
+        self.browser_typed_target=None
         self.active_task=text[:400]
         self.memory_scope=self.scope()
         self.listener_note.clear()
@@ -1263,7 +1265,7 @@ class Freefall(Panel):
             self.set_status('FREEFALL   /   QWEN3-VL')
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
-                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary).start()
+                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary,can_enter=not self.secondary).start()
             return
         self.shot=None
         if kind=='intent':
@@ -1374,9 +1376,10 @@ class Freefall(Panel):
                 target=self.bound.child()
         else:
             point=p
-            if op=='type':
+            if op in ('type','enter'):
                 target,focus_pos=self.desktop.focused_edit()
                 if p!=focus_pos:raise StaleTarget('focused field moved')
+                if op=='enter' and (target[0]!='browser' or target!=self.browser_typed_target):raise ValueError('browser address must be typed in this task')
             elif op=='drag':target=self.desktop.drag_target(p,self.pending_text)
             else:target=self.desktop.target(p)
         self.cursor.place(point)
@@ -1385,7 +1388,7 @@ class Freefall(Panel):
             self.say(self.t('Позначив місце стрілкою.','Отметил место стрелкой.'))
             return
         self.pending=(time.monotonic()+25,p,target,kind,op)
-        action={'drag':self.t('Перетягування','Перетаскивание'),'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
+        action={'enter':self.t('Enter · перейти за адресою / пошук','Enter · перейти по адресу / поиск'),'drag':self.t('Перетягування','Перетаскивание'),'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
         if op=='type':action+=': '+repr(self.pending_text)
         if op=='drag':action+=f' · {p} → {self.pending_text}'
         if kind=='repeat':
@@ -1410,7 +1413,7 @@ class Freefall(Panel):
                     else:
                         self.bound.shift(p)
                         if self.bound.child()!=target:raise StaleTarget('window child changed')
-                elif op=='type':
+                elif op in ('type','enter'):
                     if self.desktop.focused_edit()!=(target,p):raise StaleTarget('focused field changed')
                 elif op=='drag':
                     self.verify(text)
@@ -1427,7 +1430,13 @@ class Freefall(Panel):
                 if not self.agent or not text or not text.isprintable() or len(text)>400:
                     raise ValueError('unsupported typing')
                 if self.bound:self.bound.typing(text,self.agent.cancel,expected=target)
-                else:self.desktop.typing(text,self.agent.cancel,expected=target)
+                else:
+                    self.desktop.typing(text,self.agent.cancel,expected=target)
+                    self.browser_typed_target=target if target[0]=='browser' else None
+            elif op=='enter':
+                if self.secondary or not self.agent or target!=self.browser_typed_target:raise ValueError('unsupported enter')
+                self.desktop.submit_address(target,self.agent.cancel)
+                self.browser_typed_target=None
             elif op=='drag':
                 if self.secondary or not self.agent:raise ValueError('unsupported drag')
                 self.desktop.drag(p,text,target,self.agent.cancel)

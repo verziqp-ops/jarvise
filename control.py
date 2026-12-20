@@ -147,6 +147,13 @@ def launch(kind,value):
         root=Path(os.environ['SystemRoot'])
         os.startfile(str((root if PROGRAMS[value]=='explorer.exe' else root/'System32')/PROGRAMS[value]))
 
+def valid_address_text(text):
+    if not isinstance(text,str) or not text.isprintable() or not 1<=len(text)<=400:return False
+    s=text.strip().casefold()
+    # Browser navigation only; exclude non-web schemes and explicit local paths.
+    if re.match(r'^[a-z][a-z0-9+.-]*:',s) and not s.startswith(('https://','http://')):return False
+    return not s.startswith(('\\\\','/','powershell','cmd.exe'))
+
 class Desktop:
     def __init__(self):
         import win32gui, win32process
@@ -188,6 +195,18 @@ class Desktop:
         tid,pid=win32process.GetWindowThreadProcessId(h)
         if pid==os.getpid():raise ValueError('focus is Jarvis')
         b=Bound((h,pid,tid))
+        # Chromium's address bar is not a Win32 Edit. Read-only UIA focus
+        # supplies its stable identity without reading the typed value.
+        from native_client import executable
+        if executable(b).lower() in ('chrome.exe','msedge.exe','firefox.exe','brave.exe','opera.exe','vivaldi.exe'):
+            from uia_read import focused_address
+            info=focused_address(h,pid,self.size)
+            if info and self.win.GetForegroundWindow()==h and self.pid(h)==pid:
+                ident,pos=info
+                child,cpid=self.target(pos)
+                if cpid==pid and self.win.GetAncestor(child,2)==h:
+                    return ('browser',h,pid,tid,ident),pos
+            raise ValueError('focus the browser address bar')
         focus,pos=b.focused_edit()
         return (h,pid,tid,focus),b.g.ClientToScreen(h,pos)
 
@@ -195,9 +214,17 @@ class Desktop:
         from background import Bound
         from context_memory import clean
         if not clean(text,400):raise ValueError('sensitive text')
-        if self.focused_edit()[0]!=expected:raise ValueError('focus changed')
+        if cancelled.is_set() or self.focused_edit()[0]!=expected:raise ValueError('focus changed')
+        if expected[0]=='browser':
+            if not valid_address_text(text):raise ValueError('unsupported browser text')
+            self.os.post(OSEvent('unicode',text=text))
+            return
         h,pid,tid,focus=expected
         Bound((h,pid,tid)).typing(text,cancelled,expected=focus)
+
+    def submit_address(self,expected,cancelled):
+        if cancelled.is_set() or expected[0]!='browser' or self.focused_edit()[0]!=expected:raise ValueError('address focus changed')
+        self.keys(('return',))
 
     def drag_target(self,start,end):
         # No cross-window drop or hidden target. The whole path must stay in

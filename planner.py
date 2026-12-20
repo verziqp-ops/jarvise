@@ -13,7 +13,7 @@ from freefall.decide.base import Answer
 from freefall.types import Message
 from session import Agent
 
-def allowed_line(line, can_type=False, can_drag=False):
+def allowed_line(line, can_type=False, can_drag=False, can_enter=False):
     cmd=parse_line(line.strip(),width=1001,height=1001)
     if not isinstance(cmd,Command):return None
     a=cmd.args
@@ -23,6 +23,9 @@ def allowed_line(line, can_type=False, can_drag=False):
     elif cmd.verb=='scroll':
         if a['dx']!=0 or not a['dy']:return None
         return f"scroll {a['x']} {a['y']} 0 {360 if a['dy']>0 else -360}"
+    elif cmd.verb=='press':
+        if not can_enter or tuple(a.get('keys',()))!=('return',):return None
+        return 'press return'
     elif cmd.verb=='drag':
         if not can_drag or (a['x1'],a['y1'])==(a['x2'],a['y2']):return None
     elif cmd.verb=='type':
@@ -49,12 +52,13 @@ class FullPlanner(Agent):
     max_turns=32
     engine_class=FreshFrameBrain
 
-    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False):
+    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False):
         super().__init__(model,task,language,bound,capture)
         self.focus=focus
         self.memory=memory[:1800]
         self.ui_read=ui_read
         self.can_drag=bool(can_drag and not bound)
+        self.can_enter=bool(can_enter and not bound)
         self.recovery.max_actions=24
 
     async def stream(self,messages,*,images=(),max_tokens=320,**kwargs):
@@ -74,6 +78,7 @@ class FullPlanner(Agent):
         else:limit+=' Drag is unavailable in this cursor mode.'
         if self.focus:
             limit+=' type "text" is available only into a verified focused ordinary Edit control; click the field first. Never type secrets or commands for execution.'
+        if self.can_enter:limit+=' After typing into the browser address bar, press return is available with separate approval; no other key commands. Never submit a form or password.'
         feedback='; '.join(self.recovery.notes)
         hint=''
         if self.ui_read and not self.cancel.is_set():
@@ -98,7 +103,7 @@ class FullPlanner(Agent):
                     while '\n' in buffer:
                         first,buffer=buffer.split('\n',1)
                         if first.strip():
-                            line=allowed_line(first,self.focus is not None,self.can_drag)
+                            line=allowed_line(first,self.focus is not None,self.can_drag,self.can_enter)
                             break
                     else:
                         continue
@@ -151,6 +156,12 @@ class FullPlanner(Agent):
             try:_,pos=self.focus()
             except Exception:return ExecResult(cmd,error='no supported focused Edit control')
             return await self.execute_step(cmd,'type',pos,text)
+        if cmd.verb=='press' and frame and self.can_enter and tuple(cmd.args.get('keys',()))==('return',):
+            if not self.history or self.history[-1][0]!='type':return ExecResult(cmd,error='return requires prior approved type')
+            try:target,pos=self.focus()
+            except Exception:return ExecResult(cmd,error='no verified browser address focus')
+            if target[0]!='browser':return ExecResult(cmd,error='return only for browser address')
+            return await self.execute_step(cmd,'enter',pos)
         if cmd.verb=='drag' and frame and self.can_drag:
             a=cmd.args
             def point(x,y):

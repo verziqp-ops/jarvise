@@ -137,3 +137,57 @@ def scoped_reader(bound,desktop):
 def context_hint(rows,size):
     w,h=size
     return json.dumps([dict(name=r['name'],type=r['type'],point=[round(1000*r['point'][0]/max(1,w-1)),round(1000*r['point'][1]/max(1,h-1))]) for r in rows[:18]],ensure_ascii=False,separators=(',',':'))[:1800]
+
+
+# Only browser chrome address/search fields, not arbitrary web-page forms.
+ADDRESS_NAMES={'address and search bar','search or enter address','search or enter web address',
+    'search google or type a url','address bar','адресний рядок і рядок пошуку',
+    'адресний рядок','адресная строка и строка поиска','адресная строка',
+    'введіть адресу або пошуковий запит','введите адрес или поисковый запрос'}
+FOCUSED_ADDRESS=r'''
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$e=[System.Windows.Automation.AutomationElement]::FocusedElement
+$p=$e.Current
+if ($p.ProcessId -ne PIDNUM -or -not $p.HasKeyboardFocus -or -not $p.IsEnabled -or $p.IsOffscreen -or $p.IsPassword -or $p.ControlType.ProgrammaticName -ne 'ControlType.Edit') {exit 1}
+# The focused edit must be in the supplied window; reject a renderer/page
+# control as well as an unrelated window. Only chrome-named address fields.
+$walker=[System.Windows.Automation.TreeWalker]::RawViewWalker
+$node=$e
+$found=$false
+for ($i=0;$i -lt 24 -and $null -ne $node;$i++) {
+  $np=$node.Current
+  if ($np.ControlType.ProgrammaticName -eq 'ControlType.Document') {exit 1}
+  if ($np.NativeWindowHandle -eq HANDLE) {$found=$true;break}
+  $node=$walker.GetParent($node)
+}
+if (-not $found) {exit 1}
+$v=$null
+if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$v) -and $v.Current.IsReadOnly) {exit 1}
+$r=$p.BoundingRectangle
+ConvertTo-Json -InputObject @{name=$p.Name;id=@($e.GetRuntimeId());rect=@($r.Left,$r.Top,$r.Right,$r.Bottom)} -Compress
+'''
+
+def address_info(raw,size):
+    try:
+        if not isinstance(raw,dict) or normalize_label(raw['name']) not in ADDRESS_NAMES:return None
+        identity=raw['id']
+        if not isinstance(identity,list) or not 1<=len(identity)<=32 or not all(type(i) is int for i in identity):return None
+        rows=sanitize([dict(name=raw['name'],type='Edit',rect=raw['rect'])],(0,0),size)
+        if not rows:return None
+        return tuple(identity),rows[0]['point']
+    except (KeyError,TypeError,ValueError):return None
+
+def focused_address(hwnd,pid,size):
+    if os.name!='nt':return None
+    import base64
+    script=FOCUSED_ADDRESS.replace('HANDLE',str(int(hwnd))).replace('PIDNUM',str(int(pid)))
+    encoded=base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+    exe=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'/'WindowsPowerShell'/'v1.0'/'powershell.exe'
+    try:
+        result=subprocess.run([str(exe),'-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',encoded],
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=3,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        if result.returncode or len(result.stdout)>4096:return None
+        return address_info(json.loads(result.stdout.decode('utf-8-sig')),size)
+    except (OSError,ValueError,subprocess.SubprocessError):return None

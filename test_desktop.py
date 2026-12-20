@@ -224,3 +224,13 @@ class TestVisualTasks(unittest.TestCase):
         self.assertEqual(len(brain.model_files('4b')),2)
         self.assertEqual(sum(x[1] for x in brain.model_files('4b')),2951255968)
         self.assertNotEqual(brain.model_files('2b'),brain.model_files('4b'))
+
+    def test_browser_address_only(self):
+        from uia_read import address_info
+        raw=dict(name='Address and search bar',id=[42,12],rect=[100,20,500,50])
+        self.assertEqual(address_info(raw,(800,600)),((42,12),(300,35)))
+        self.assertIsNone(address_info(dict(raw,name='Password'),(800,600)))
+        self.assertTrue(control.valid_address_text('https://www.google.com/'))
+        self.assertTrue(control.valid_address_text('банан'))
+        self.assertFalse(control.valid_address_text('javascript:alert(1)'))
+        self.assertFalse(control.valid_address_text('file:///C:/'))

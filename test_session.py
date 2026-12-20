@@ -449,3 +449,10 @@ class TestVisualPlannerDrag(unittest.TestCase):
         self.assertEqual(agent.history,[])
         agent.stop()
         agent.outbox.get(timeout=15)
+
+    def test_enter_is_restricted_to_address_mode(self):
+        from planner import allowed_line
+        self.assertIsNone(allowed_line('press return'))
+        self.assertEqual(allowed_line('press return',can_enter=True),'press return')
+        self.assertIsNone(allowed_line('press win+r',can_enter=True))
+        self.assertIsNone(allowed_line('press control+return',can_enter=True))
