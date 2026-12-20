@@ -252,7 +252,7 @@ class Freefall(Panel):
     def change_repeat(self,on):
         if on:
             self.live_mode.setChecked(True)
-        elif self.repeat_action or self.repeat_requested:
+        elif self.repeat_action or self.repeat_requested or (self.pending and self.pending[3]=='repeat'):
             self.abort()
         self.set_status()
 
@@ -378,7 +378,12 @@ class Freefall(Panel):
             self.confirm()
             return
         if self.busy or self.agent or self.pending or self.repeat_action or self.replacement or self.retired:
+            was_repeat=bool(self.repeat_action or self.repeat_requested or (self.pending and self.pending[3]=='repeat'))
             self.abort(keep_mic=True)
+            if was_repeat:
+                actions=control.parse(repeat_text(text))
+                if len(actions)!=1 or actions[0][0] not in ('click','scroll','locate'):
+                    self.repeat_mode.setChecked(False)
             self.replacement=text
             self.set_status()
         else:self.command(text)
@@ -465,6 +470,12 @@ class Freefall(Panel):
     def send_text(self):
         if (self.busy and not self.live_enabled) or not self.line.text().strip(): return
         text=self.line.text().strip()
+        if self.voice_token:
+            self.voice_token.set()
+            self.voice_token=None
+            self.voice_speaking=False
+            self.audio=queue.Queue(maxsize=60)
+            self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
         self.edit.hide()
         self.line.clear()
         if self.live_enabled:self.dispatch_live(text)
