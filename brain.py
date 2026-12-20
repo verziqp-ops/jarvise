@@ -12,6 +12,9 @@ import time
 import urllib.request
 import wave
 from pathlib import Path
+import acceleration
+
+speech_backend='CPU'
 
 HOME = Path(r"E:\Freefall")
 BIN = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
@@ -23,33 +26,41 @@ FILES = [
 HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 TURBO = [('ggml-large-v3-turbo-q5_0.bin',574041195,'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2')]
 
-def transcribe(pcm, lang, turbo=False, cancelled=None):
+def transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
+    global speech_backend
+    token=cancelled or threading.Event()
     with tempfile.TemporaryDirectory(dir=HOME/'Temp') as td:
         name = str(Path(td)/'mic.wav')
         with wave.open(name, 'wb') as wav:
             wav.setparams((1, 2, 16000, 0, 'NONE', ''))
             wav.writeframes(pcm)
-        engine = BIN/'speech'
-        model = HOME/'Models'/TURBO[0][0] if turbo and ready(TURBO) else engine/'small.bin'
-        args = [str(engine/'whisper-cli.exe'), '-m', str(model), '-l', lang, '-nf',
-                '-f', name, '-otxt', '-nt', '-bs', '1', '-bo', '1', '-t', str(min(6, os.cpu_count() or 2))]
-        if cancelled is None:
-            subprocess.run(args, check=True, timeout=90, cwd=engine, creationflags=HIDDEN,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            if cancelled.is_set():raise InterruptedError
-            proc=subprocess.Popen(args,cwd=engine,creationflags=HIDDEN,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        model = HOME/'Models'/TURBO[0][0] if turbo and ready(TURBO) else BIN/'speech'/'small.bin'
+        for backend,engine in acceleration.whisper_candidates(BIN,HOME,preference):
+            if token.is_set():raise InterruptedError
+            args = [str(engine/'whisper-cli.exe'), '-m', str(model), '-l', lang, '-nf',
+                    '-f', name, '-otxt', '-nt', '-bs', '1', '-bo', '1', '-t', str(min(6, os.cpu_count() or 2))]
+            if backend=='CPU':args+=['-ng']
+            output=Path(name+'.txt')
+            output.unlink(missing_ok=True)
             try:
-                deadline=time.monotonic()+90
-                while proc.poll() is None:
-                    if cancelled.wait(.05):raise InterruptedError
-                    if time.monotonic()>deadline:raise TimeoutError('speech')
-                if proc.returncode:raise subprocess.CalledProcessError(proc.returncode,args)
-                if cancelled.is_set():raise InterruptedError
-            finally:
-                if proc.poll() is None:proc.kill()
-                proc.wait()
-        return Path(name+'.txt').read_text(encoding='utf-8-sig').strip()
+                proc=subprocess.Popen(args,cwd=engine,creationflags=HIDDEN,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                try:
+                    deadline=time.monotonic()+90
+                    while proc.poll() is None:
+                        if token.wait(.05):raise InterruptedError
+                        if time.monotonic()>deadline:raise TimeoutError('speech')
+                    if proc.returncode:raise subprocess.CalledProcessError(proc.returncode,args)
+                    if token.is_set():raise InterruptedError
+                    result=output.read_text(encoding='utf-8-sig').strip()
+                    speech_backend=backend
+                    return result
+                finally:
+                    if proc.poll() is None:proc.kill()
+                    proc.wait()
+            except (OSError,subprocess.SubprocessError) as exc:
+                if token.is_set() or isinstance(exc,InterruptedError):raise InterruptedError from exc
+                if backend=='CPU':raise
+    raise RuntimeError('speech unavailable')
 
 def ready(files=FILES):
     return all((HOME/'Models'/n).is_file() and (HOME/'Models'/n).stat().st_size == size for n,size,_ in files)
@@ -92,7 +103,10 @@ def install(progress, cancelled, turbo=False):
 class Brain:
     def __init__(self):
         self.proc = None
+        self.preference='auto'
+        self.backend='idle'
         self.lock = threading.Lock()
+        self.start_lock=threading.Lock()
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def stop(self):
@@ -100,36 +114,53 @@ class Brain:
             if self.proc and self.proc.poll() is None:
                 self.proc.terminate()
             self.proc = None
+            self.backend='idle'
 
     def start(self, cancelled):
-        with self.lock:
-            if cancelled.is_set():
-                raise InterruptedError
-            if self.proc and self.proc.poll() is None:
-                return
-            with socket.socket() as sock:
-                sock.bind(('127.0.0.1',0))
-                port = sock.getsockname()[1]
-            self.url = f'http://127.0.0.1:{port}'
-            self.token = secrets.token_hex(24)
-            model,proj = [str(HOME/'Models'/n) for n,_,_ in FILES]
-            server = BIN/'llama'/'llama-server.exe'
-            self.proc = subprocess.Popen([str(server),'-m',model,'--mmproj',proj,'--host','127.0.0.1',
-                '--port',str(port),'--api-key',self.token,'-c','8192','-np','1','-ngl','0',
-                '-t',str(min(6,os.cpu_count() or 2)),'--no-webui'], cwd=server.parent,
-                creationflags=HIDDEN, stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-            proc = self.proc
-        for _ in range(180):
-            if cancelled.wait(.5) or proc.poll() is not None:
-                raise RuntimeError('Qwen startup')
-            try:
-                with self.http.open(self.url+'/health',timeout=2) as res:
-                    if res.status == 200:
-                        return
-            except OSError:
-                pass
-        self.stop()
-        raise TimeoutError
+        # Serialize start/health checks. A second caller must not use a
+        # server that has not loaded its model yet.
+        with self.start_lock:
+            if cancelled.is_set():raise InterruptedError
+            with self.lock:
+                if self.proc and self.proc.poll() is None:return
+            last=None
+            for backend,server,layers in acceleration.qwen_candidates(BIN,self.preference):
+                if cancelled.is_set():raise InterruptedError
+                with socket.socket() as sock:
+                    sock.bind(('127.0.0.1',0))
+                    port=sock.getsockname()[1]
+                url=f'http://127.0.0.1:{port}'
+                token=secrets.token_hex(24)
+                model,proj=[str(HOME/'Models'/n) for n,_,_ in FILES]
+                try:
+                    with self.lock:
+                        if cancelled.is_set():raise InterruptedError
+                        self.backend=backend+' loading'
+                        self.url,self.token=url,token
+                        proc=self.proc=subprocess.Popen([str(server),'-m',model,'--mmproj',proj,'--host','127.0.0.1',
+                            '--port',str(port),'--api-key',token,'-c','8192','-np','1','-ngl',layers,
+                            '-t',str(min(6,os.cpu_count() or 2)),'--no-webui'],cwd=server.parent,
+                            creationflags=HIDDEN,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    deadline=time.monotonic()+90
+                    while time.monotonic()<deadline:
+                        if cancelled.wait(.4):raise InterruptedError
+                        if proc.poll() is not None:raise RuntimeError(backend+' model startup')
+                        try:
+                            with self.http.open(url+'/health',timeout=2) as res:
+                                if res.status==200:
+                                    with self.lock:
+                                        if self.proc is not proc or cancelled.is_set():raise InterruptedError
+                                        self.backend=backend
+                                    return
+                        except InterruptedError:raise
+                        except OSError:pass
+                    raise TimeoutError(backend+' model startup')
+                except (OSError,RuntimeError) as exc:
+                    last=exc
+                    self.stop()
+                    if cancelled.is_set() or isinstance(exc,InterruptedError):raise InterruptedError from exc
+                    if backend=='CPU':raise
+            raise RuntimeError('No model engine') from last
 
     def ask(self, text, lang, image, point, cancelled, context=()):
         self.start(cancelled)

@@ -61,6 +61,8 @@ class Freefall(Panel):
         try: options=json.loads(self.cfg.read_text('utf8')) if not preview else {}
         except (OSError,ValueError): options={}
         self.language.setCurrentIndex(int(options.get('language')=='ru'))
+        self.gpu.setCurrentIndex(int(options.get('gpu','auto')=='cpu'))
+        self.bot.preference=self.gpu.currentData()
         self.secondary=options.get('secondary',False)
         self.detect.setChecked(options.get('auto',False))
         self.turbo.setChecked(options.get('turbo',False) and brain.ready(brain.TURBO))
@@ -89,6 +91,8 @@ class Freefall(Panel):
         self.detect.clicked.connect(self.changed)
         self.edit.clicked.connect(self.correct)
         self.turbo.clicked.connect(self.change_turbo)
+        self.gpu.currentIndexChanged.connect(self.changed)
+        self.cuda_download.clicked.connect(self.download_cuda)
         self.device.currentIndexChanged.connect(self.changed)
         self.mainmode.clicked.connect(lambda:self.changed(secondary=False))
         self.extra.clicked.connect(lambda:self.changed(secondary=True))
@@ -116,12 +120,13 @@ class Freefall(Panel):
 
     def changed(self,*_,secondary=None):
         self.abort()
+        self.bot.preference=self.gpu.currentData()
         if secondary is not None: self.secondary=secondary
         self.translate()
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -159,6 +164,8 @@ class Freefall(Panel):
         self.reject.setText(t('Скасувати','Отмена'))
         self.settings.setToolTip(t('Налаштування','Настройки'))
         self.foot.setText(t('F8   Мікрофон      ·      Esc   Зупинити','F8   Микрофон      ·      Esc   Остановить'))
+        self.gpu.setItemText(0,t('Авто · GPU / CPU','Авто · GPU / CPU'))
+        self.gpu.setItemText(1,t('Лише CPU','Только CPU'))
         self.model_state()
 
     def set_status(self,busy=None):
@@ -182,7 +189,27 @@ class Freefall(Panel):
         self.download.setText(self.t('Встановлено','Установлено') if ok else self.t('Завантажити  ·  2,28 ГБ','Скачать  ·  2,28 ГБ'))
         self.download.setEnabled(not ok)
         self.turbo.setEnabled(True)
+        self.cuda_download.setEnabled(not brain.acceleration.cuda_ready(brain.HOME))
+        self.cuda_download.setText('Whisper CUDA · '+('✓' if brain.acceleration.cuda_ready(brain.HOME) else '+443 МБ'))
         self.turbo.setText(('Whisper Turbo  '+('✓' if self.turbo.isChecked() else '○')) if brain.ready(brain.TURBO) else 'Whisper Turbo   ·   +574 МБ')
+
+    def download_cuda(self,*_):
+        if self.preview or self.downloading:return
+        if not brain.acceleration.nvidia_available():
+            self.modelnote.setText(self.t('CUDA потребує сумісної NVIDIA та драйвера.','CUDA требует совместимой NVIDIA и драйвера.'))
+            return
+        from PySide6.QtWidgets import QMessageBox
+        if QMessageBox.question(self,'Whisper CUDA',self.t('Завантажити офіційний GPU-пакет (443 МБ) на E:?','Загрузить официальный GPU-пакет (443 МБ) на E:?'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        self.downloading=True
+        self.cuda_download.setEnabled(False)
+        self.download.setEnabled(False)
+        self.turbo.setEnabled(False)
+        def task():
+            try:
+                brain.acceleration.install_cuda(brain.HOME,self.progress.emit,self.closed)
+                self.result.emit(None,'download','cuda')
+            except Exception:self.result.emit(None,'download',False)
+        threading.Thread(target=task,daemon=True).start()
 
     def change_turbo(self):
         if brain.ready(brain.TURBO):
@@ -198,7 +225,9 @@ class Freefall(Panel):
         self.line.selectAll()
 
     def download_model(self,turbo=False):
+        if self.downloading:return
         self.downloading=True
+        self.cuda_download.setEnabled(False)
         self.download.setEnabled(False)
         self.turbo.setEnabled(False)
         self.modelnote.setText(('Whisper Turbo' if turbo else 'Qwen3-VL')+'   ·   0%')
@@ -230,7 +259,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             self.say(self.t('Увесь основний екран. Jarvis використовує системний курсор.','Весь основной экран. Jarvis использует системный курсор.'))
@@ -331,9 +360,10 @@ class Freefall(Panel):
     def start_partial(self,pcm,lang,turbo):
         if self.partial_token:return
         token=self.partial_token=threading.Event()
+        preference=self.gpu.currentData()
         self.partial_at=time.monotonic()
         def task():
-            try:result=brain.transcribe(pcm,lang,turbo,cancelled=token)
+            try:result=brain.transcribe(pcm,lang,turbo,cancelled=token,preference=preference)
             except Exception:result=''
             if not token.is_set():self.partial_event.emit(token,result)
         threading.Thread(target=task,daemon=True).start()
@@ -473,6 +503,7 @@ class Freefall(Panel):
 
     def tick(self):
         if self.preview:return
+        self.gpu_note.setText('Qwen: '+self.bot.backend+'  ·  Whisper: '+brain.speech_backend)
         import win32api
         for key,fn in ((119,self.listen),(27,self.abort)):
             if win32api.GetAsyncKeyState(key)&0x8000:
@@ -511,7 +542,9 @@ class Freefall(Panel):
                         lang='auto' if self.detect.isChecked() else self.lang()
                         turbo=self.turbo.isChecked()
                         if self.live_enabled or self.observing:self.start_live_voice(ev.pcm,lang,turbo)
-                        else:self.work('voice',lambda _:brain.transcribe(ev.pcm,lang,turbo))
+                        else:
+                            preference=self.gpu.currentData()
+                            self.work('voice',lambda token:brain.transcribe(ev.pcm,lang,turbo,cancelled=token,preference=preference))
                         return
             if self.live_enabled and self.voice_speaking and not self.partial_token:
                 chunk=self.vad.utterance()
@@ -522,8 +555,9 @@ class Freefall(Panel):
 
     def start_live_voice(self,pcm,lang,turbo):
         token=self.voice_token=threading.Event()
+        preference=self.gpu.currentData()
         def task():
-            try:result=brain.transcribe(pcm,lang,turbo,cancelled=token)
+            try:result=brain.transcribe(pcm,lang,turbo,cancelled=token,preference=preference)
             except Exception as exc:result=exc
             if not token.is_set():self.voice_event.emit(token,result)
         threading.Thread(target=task,daemon=True).start()

@@ -89,3 +89,33 @@ class Routing(unittest.TestCase):
         self.assertEqual(prev,(w.GetCursorPos(),w.GetForegroundWindow()))
         w.ShowWindow(h,c.SW_HIDE)
         with self.assertRaises(ValueError): b.mouse('click',1)
+
+class TestAcceleration(unittest.TestCase):
+    def test_gpu_selection_and_cpu_fallback(self):
+        from acceleration import qwen_candidates,vulkan_devices
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp:
+            root=Path(temp)
+            gpu=root/'llama-vulkan'/'llama-server.exe'
+            gpu.parent.mkdir()
+            gpu.touch()
+            probe=lambda _: 'Available devices:\n  Vulkan0: GPU (8192 MiB, 7000 MiB free)'
+            self.assertEqual([x[0] for x in qwen_candidates(root,'auto',probe)],['Vulkan','CPU'])
+            self.assertEqual([x[0] for x in qwen_candidates(root,'cpu',probe)],['CPU'])
+            self.assertEqual([x[0] for x in qwen_candidates(root,'auto',lambda _: '')],['CPU'])
+            self.assertEqual(vulkan_devices('ggml_vulkan: init failed'),[])
+    def test_whisper_cpu_without_verified_cuda(self):
+        from acceleration import whisper_candidates
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp:
+            root=Path(temp)
+            self.assertEqual([x[0] for x in whisper_candidates(root,root,'auto',lambda:True)],['CPU'])
+            from acceleration import cuda_dir, CUDA_SHA
+            folder=cuda_dir(root)
+            folder.mkdir(parents=True)
+            (folder/'whisper-cli.exe').touch()
+            (folder/'verified.txt').write_text(CUDA_SHA,'ascii')
+            self.assertEqual([x[0] for x in whisper_candidates(root,root,'auto',lambda:True)],['CUDA','CPU'])
+            self.assertEqual([x[0] for x in whisper_candidates(root,root,'cpu',lambda:True)],['CPU'])
