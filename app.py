@@ -21,7 +21,7 @@ from listener import route, release_idle
 from context_memory import ContextMemory
 from natural_intent import validate_intent
 from voice_review import new_vad, needs_review
-from visual_task import task_kind, whole_desktop_goal
+from visual_task import whole_desktop_goal
 from uia_read import scoped_reader, match_point
 import updates
 import key_store
@@ -472,7 +472,8 @@ class Freefall(Panel):
         self.last_voice_text=raw
         self.voice_raw.setText(self.t('Почув: ','Услышал: ')+raw)
         self.edit.show()
-        text=control.normalize_voice(raw)
+        # Preserve the user's exact wording in the model-driven mode.
+        text=raw if self.visual_tasks.isChecked() else control.normalize_voice(raw)
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
         if needs_review(raw,text,self.voice_review.isChecked(),active,bool(self.pending)):
             if not self.line.text().strip() or self.line.text()==self.voice_draft:
@@ -1126,17 +1127,12 @@ class Freefall(Panel):
             if self.engine.currentIndex():
                 self.original(text)
                 return
-            actions=control.parse(text)
             if self.visual_tasks.isChecked():
-                visual=task_kind(control.normalize_voice(text),actions)
-                if visual:
-                    self.think(text,visual)
-                    return
-                if control.spoken_question(text):self.think(text,'answer')
-                else:
-                    self.intent_text=text
-                    self.think(text,'intent')
+                # No shortcut parser, verb matching or separate intent model
+                # for normal AI requests. The agent decides with screen context.
+                self.think(text,'visual')
                 return
+            actions=control.parse(text)
             # Preserve native private browser routing; general complex tasks
             # use the local planner without expanding the capture/input scope.
             if self.secondary and isinstance(self.bound,background.Bound) and (
@@ -1278,8 +1274,8 @@ class Freefall(Panel):
         if kind not in ('answer','intent') and self.secondary and not self.bound:
             self.tab(1)
             return
-        if kind=='task':
-            if self.secondary and whole_desktop_goal(control.normalize_voice(text)):
+        if kind in ('task','visual'):
+            if kind=='task' and self.secondary and whole_desktop_goal(control.normalize_voice(text)):
                 self.say(self.t('Зрозумів: дія з усіма вікнами. Для системного робочого столу вибери основний курсор у налаштуваннях. Я не перемикатиму його сам.','Понял: действие со всеми окнами. Для системного рабочего стола выбери основной курсор в настройках. Я не буду переключать его сам.'))
                 return
             self.busy=True
@@ -1287,7 +1283,8 @@ class Freefall(Panel):
             self.set_status('FREEFALL   /   QWEN3-VL')
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
-                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary,can_enter=not self.secondary).start()
+                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary,can_enter=not self.secondary,
+                unified=kind=='visual').start()
             return
         self.shot=None
         if kind=='intent':
@@ -1364,7 +1361,10 @@ class Freefall(Panel):
         self.memory.record(self.memory_scope,'task',self.active_task,
             'Screen completion verified' if verified else 'Completion not verified', 'verified' if verified else 'unverified')
         if kind=='error':self.fault(result)
-        elif result.status=='asked':self.say(str(result.summary)[:400])
+        elif result.status=='asked':
+            summary=str(result.summary)[:400]
+            self.memory.record(self.memory_scope,'answer',self.active_task,summary,'answer')
+            self.say(summary)
         elif result.status=='done' and result.verified_p and result.verified_p>=.5:
             self.say(self.t('Перевірено на екрані. ','Проверено на экране. ')+result.summary)
         else:

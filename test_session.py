@@ -414,7 +414,8 @@ class TestVoiceReview(unittest.TestCase):
         ui=SimpleNamespace(busy=False,observing=False,agent=None,pending=None,
             repeat_action=None,replacement=None,retired=[],last_voice_text='',voice_draft='',
             voice_raw=Mock(),edit=Mock(),line=Mock(),listener_note=Mock(),tab=Mock(),
-            voice_review=Mock(),dispatch_live=Mock(),t=lambda uk,ru:uk)
+            voice_review=Mock(),visual_tasks=Mock(),dispatch_live=Mock(),t=lambda uk,ru:uk)
+        ui.visual_tasks.isChecked.return_value=False
         ui.voice_review.isChecked.return_value=True
         ui.line.text.return_value=''
         Freefall.accept_transcript(ui,'відкрац гугл')
@@ -488,3 +489,68 @@ class TestPlannerFallback(unittest.TestCase):
         self.assertEqual(agent.history,[])
         agent.stop()
         agent.outbox.get(timeout=15)
+
+
+class TestUnifiedVisualGoal(unittest.TestCase):
+    def test_original_goal_bypasses_shortcut_parser(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock,patch
+        ui=SimpleNamespace(pending=None,agent=None,bound=None,repeat_requested=False,
+            plan_unknown=Mock(),listener_note=Mock(),query=Mock(),tab=Mock(),
+            clear_pending=Mock(),repeat_mode=Mock(),engine=Mock(),visual_tasks=Mock(),
+            scope=Mock(return_value=('desktop',)),think=Mock(),fault=Mock())
+        ui.repeat_mode.isChecked.return_value=False
+        ui.engine.currentIndex.return_value=0
+        ui.visual_tasks.isChecked.return_value=True
+        goals=['чуєш тіп мені б ті дві картинки поруч',
+               'було б добре бачити нотатник зліва',
+               'а шо значить ця помилка?','не рухай ті файли']
+        with patch('control.parse',side_effect=AssertionError('shortcut parser called')), \
+             patch('control.normalize_voice',side_effect=AssertionError('normalizer called')):
+            for goal in goals:
+                Freefall.command(ui,goal)
+                ui.think.assert_called_with(goal,'visual')
+        ui.fault.assert_not_called()
+
+    def test_model_gets_goal_context_and_chooses_without_dictionary(self):
+        from planner import FullPlanner
+        calls=[]
+        class Model:
+            def visual_step(self,*args):
+                calls.append(args)
+                return '{"action":"click","point":[250,750]}'
+            async def planner_stream(self,*args):
+                raise AssertionError('unified path must not use legacy prompt')
+                yield ''
+        goal='Було б зручно, якби ця штука зліва була відкрита'
+        agent=FullPlanner(Model(),goal,'uk',True,lambda:Image.new('RGB',(800,600),'white'),
+                          memory='Earlier: file manager',unified=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        name,step=agent.outbox.get(timeout=20)
+        self.assertEqual(name,'step',repr(step))
+        self.assertEqual(step[:2],('click',(200,450)))
+        self.assertEqual(calls[0][0],goal)
+        self.assertIn('Earlier: file manager',calls[0][4])
+        self.assertEqual(agent.history,[])
+        agent.stop()
+        agent.outbox.get(timeout=15)
+
+    def test_model_can_answer_without_input(self):
+        from planner import FullPlanner
+        class Model:
+            def visual_step(self,*args):return '{"action":"say","text":"Це попередження Windows."}'
+        agent=FullPlanner(Model(),'Що це за напис?','uk',True,
+                          lambda:Image.new('RGB',(800,600),'white'),unified=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        events=[]
+        for _ in range(3):
+            kind,result=agent.outbox.get(timeout=20)
+            events.append(kind)
+            if kind=='finished':break
+        self.assertIn('finished',events)
+        self.assertNotIn('step',events)
+        self.assertEqual(result.status,'asked')
+        self.assertEqual(agent.history,[])
