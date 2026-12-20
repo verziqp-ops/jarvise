@@ -51,9 +51,9 @@ class Agent(LocalDecider):
         self.kill.trigger('cancel')
         self.inbox.put(False)
 
-    def frame(self):
+    def frame(self,capture=None):
         if self.cancel.is_set(): raise InterruptedError
-        self.original=self.capture()
+        self.original=(capture or self.capture)()
         reduced=downscale(self.original,1024)
         data=encode_jpeg(reduced,90)
         old=self.ring.newest()

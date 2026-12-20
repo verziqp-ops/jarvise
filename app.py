@@ -18,6 +18,7 @@ from live_actions import RepeatAction, repeat_text, is_stop
 from local_live import ScreenFeed
 from recovery import StaleTarget
 from listener import route, release_idle
+from live_runtime import Goal, Warmup, cached_frame
 from context_memory import ContextMemory
 from natural_intent import validate_intent
 from voice_review import new_vad, needs_review
@@ -42,6 +43,9 @@ class Freefall(Panel):
         self.preview=preview
         self.desktop=None if preview else control.Desktop()
         self.bot=brain.Brain()
+        self.warmup=Warmup()
+        self.live_goal=None
+        self.next_goal=None
         self.cursor=Pointer()
         self.stream=self.bound=self.pending=None
         self.pending_text=None
@@ -580,6 +584,9 @@ class Freefall(Panel):
     def change_live(self,on):
         self.live_enabled=bool(on)
         if on and not self.preview and not self.stream and self.realtime_audio is None:self.listen()
+        if on and not self.preview and self.realtime_audio is None and self.bot.ready() and not self.agent and not self.busy and not self.retired:
+            self.warmup.start(self.bot)
+            self.idle_at=time.monotonic()
         if not on:
             self.repeat_mode.setChecked(False)
             self.cancel_partial()
@@ -746,7 +753,7 @@ class Freefall(Panel):
             self.stream.close()
             self.stream=None
 
-    def abort(self,*_,keep_mic=False):
+    def abort(self,*_,keep_mic=False,keep_model=False):
         was_realtime=self.realtime_audio is not None
         self.plan_unknown_text=''
         self.plan_unknown.hide()
@@ -762,6 +769,8 @@ class Freefall(Panel):
         self.native_active=False
         self.native_pointer=False
         self.replacement=None
+        self.live_goal=None
+        self.next_goal=None
         if self.agent and self.memory_scope is not None:
             self.memory.record(self.memory_scope,'task',self.active_task,'Stopped by user or session change','stopped')
         self.active_task=''
@@ -779,7 +788,9 @@ class Freefall(Panel):
         if self.worker and self.worker.is_alive():self.retired.append(self.worker)
         self.worker=None
         self.shot=None
-        self.bot.stop()
+        if not keep_model:
+            self.warmup.cancel()
+            self.bot.stop()
         self.busy=False
         self.clear_pending(hide_cursor=True)
         if not keep_mic:self.close_mic()
@@ -834,10 +845,12 @@ class Freefall(Panel):
         self.retired=[thread for thread in self.retired if thread.is_alive()]
         if self.replacement and not self.retired:
             text,self.replacement=self.replacement,None
+            goal,self.next_goal=self.next_goal,None
             self.command(text)
+            if goal is not None and self.agent:self.live_goal=goal
         if self.pending and time.monotonic()>self.pending[0]:
             self.abort()
-        if self.bot.proc and release_idle(now,self.idle_at, self.busy or self.agent or self.pending or self.replacement or self.native_active,self.retired):
+        if self.bot.proc and release_idle(now,self.idle_at, self.busy or self.agent or self.pending or self.replacement or self.native_active or (self.warmup.thread and self.warmup.thread.is_alive()),self.retired):
             self.bot.stop()
         if self.bound and self.cursor.isVisible() and not self.native_active and not self.native_pointer:
             try: self.cursor.place(self.bound.global_pos())
@@ -919,15 +932,35 @@ class Freefall(Panel):
         if kind=='greeting':
             self.listener_note.setText(self.t('На зв’язку.','На связи.'))
             return
+        if kind=='amend':
+            if not self.agent or not getattr(self,'live_goal',None) or self.live_goal.scope!=self.scope():
+                self.listener_note.setText(self.t('Немає завдання для доповнення.','Нет задачи для дополнения.'))
+                return
+            goal=self.live_goal
+            try:text=goal.amend(payload)
+            except ValueError:
+                self.listener_note.setText(self.t('Доповнення завелике. Сформулюй нове завдання.','Дополнение слишком большое. Сформулируй новую задачу.'))
+                return
+            # Any previously proposed input is invalidated. Only reuse a warm
+            # engine when the previous worker is waiting for user approval.
+            quiet=bool(self.pending and self.pending[3]=='task' and not self.busy)
+            self.abort(keep_mic=True,keep_model=quiet)
+            self.next_goal=goal
+            self.replacement=text
+            self.listener_note.setText(self.t('Уточнення прийнято. Переплановую.','Уточнение принято. Перепланирую.'))
+            self.set_status()
+            return
         if kind=='busy':
-            self.listener_note.setText(self.t('Завдання триває. Для заміни скажи «зміни завдання: …».','Задача продолжается. Для замены скажи «измени задачу: …».'))
+            self.listener_note.setText(self.t('Завдання триває. Скажи «додай ще …», «замість цього …» або «стоп».','Задача продолжается. Скажи «добавь ещё …», «вместо этого …» или «стоп».'))
             return
         if not payload:return
         # Unknown natural phrases use the local classifier, not automatic input.
         # Inferred actions are explicitly reviewed before the planner starts.
         if kind=='replace' or self.observing or self.retired:
             was_repeat=bool(self.repeat_action or self.repeat_requested or (self.pending and self.pending[3]=='repeat'))
-            self.abort(keep_mic=True)
+            quiet=bool(self.agent and self.pending and self.pending[3]=='task' and not self.busy)
+            if quiet:self.abort(keep_mic=True,keep_model=True)
+            else:self.abort(keep_mic=True)
             if was_repeat:
                 actions=control.parse(repeat_text(payload))
                 if len(actions)!=1 or actions[0][0] not in ('click','scroll','locate'):
@@ -1285,10 +1318,13 @@ class Freefall(Panel):
             self.busy=True
             self.say(self.t('Планую перший крок…','Планирую первый шаг…'))
             self.set_status('FREEFALL   /   QWEN3-VL')
-            self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab,
+            self.live_goal=Goal(text,self.scope())
+            capture=self.bound.image if self.secondary else ImageGrab.grab
+            feed=self.screen_feed
+            self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
                 memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary,can_enter=not self.secondary,
-                unified=kind=='visual').start()
+                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture)).start()
             return
         self.shot=None
         if kind=='intent':
@@ -1362,6 +1398,7 @@ class Freefall(Panel):
             except Exception as exc:self.fault(exc)
             return
         self.agent=None
+        self.live_goal=None
         self.clear_pending()
         self.shot=None
         verified=kind!='error' and result.status=='done' and (result.verified_p or 0)>=.5

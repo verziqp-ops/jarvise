@@ -92,7 +92,7 @@ class FreshFrameBrain(Brain):
     async def _turn(self,turn):
         # The upstream context builder and line parser must see the same
         # freshly captured frame, not a screenshot from the prior action.
-        self.provider.frame()
+        self.provider.frame(planning=True)
         return await super()._turn(turn)
 
 class FullPlanner(Agent):
@@ -100,18 +100,22 @@ class FullPlanner(Agent):
     max_turns=32
     engine_class=FreshFrameBrain
 
-    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False):
+    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None):
         super().__init__(model,task,language,bound,capture)
         self.focus=focus
         self.memory=memory[:1800]
         self.ui_read=ui_read
         self.unified=bool(unified)
+        self.live_capture=live_capture
         self.target_label=''
         self.planning_seconds=None
         self.planning_calls=0
         self.can_drag=bool(can_drag and not bound)
         self.can_enter=bool(can_enter and not bound)
         self.recovery.max_actions=24
+
+    def frame(self,planning=False):
+        return super().frame(self.live_capture if planning else None)
 
     async def stream(self,messages,*,images=(),max_tokens=320,**kwargs):
         limit=(
