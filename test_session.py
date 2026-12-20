@@ -751,3 +751,35 @@ class TestWhisperOutputRecovery(unittest.TestCase):
                 return proc
             with patch.object(brain,'HOME',home),patch.object(brain.acceleration,'whisper_candidates',return_value=[('CPU',home)]),patch.object(brain.subprocess,'Popen',side_effect=run):
                 self.assertEqual(brain._transcribe(bytes(960),'uk',cancelled=threading.Event()),'відкрий калькулятор')
+
+
+class TestIdeaSession(unittest.TestCase):
+    def test_persistent_multiple_ideas_and_corrections(self):
+        from idea_session import Ideas,action
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as d:
+            p=Path(d)/'idea-session.json'
+            s=Ideas(p)
+            s.append('Додати темну тему')
+            s.append('Ні, зробити перемикач теми')
+            s.append('Відкрити блокнот')  # recorded, not a GUI action
+            self.assertEqual(Ideas(p).rows,s.rows)
+            self.assertIn('Ні, зробити перемикач теми',s.text())
+            self.assertEqual(action("чуєш запам'ятовуй ідеї"),'start')
+            self.assertEqual(action('зроби з усіх ідей промпт'),'prompt')
+            self.assertEqual(action('відкрий ChatGPT і напиши всі ідеї'),'share_ideas')
+            self.assertIsNone(action('Відкрити блокнот'))
+            with self.assertRaises(ValueError):s.append('password: private')
+            self.assertEqual(len(Ideas(p).rows),3)
+    def test_capture_bypasses_gui_command(self):
+        from app import Freefall
+        from idea_session import Ideas
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(idea_recording=True,ideas=Ideas(None),idea_prompt='old',
+            idea_labels=Mock(),listener_note=Mock(),t=lambda uk,ru:uk,command=Mock())
+        self.assertTrue(Freefall.handle_ideas(ui,'відкрити браузер у новому вікні'))
+        self.assertEqual(ui.ideas.rows,['відкрити браузер у новому вікні'])
+        self.assertEqual(ui.idea_prompt,'')
+        ui.command.assert_not_called()

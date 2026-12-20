@@ -28,6 +28,7 @@ from uia_read import scoped_reader, match_point
 import updates
 import key_store
 import drafts
+import idea_session
 from view import Panel, Pointer
 from freefall.audio.vad import EnergyVAD, rms_dbfs
 from freefall.act.events import OSEvent
@@ -62,6 +63,9 @@ class Freefall(Panel):
         self.local_draft=''
         self.draft_scope=None
         self.notebook_path=None if preview else brain.HOME/'ideas.json'
+        self.ideas=idea_session.Ideas(None if preview else brain.HOME/'idea-session.json')
+        self.idea_recording=False
+        self.idea_prompt=''
         self.intent_text=''
         self.plan_unknown_text=''
         self.realtime_connected=False
@@ -155,6 +159,11 @@ class Freefall(Panel):
         self.draft_copy.clicked.connect(self.copy_draft)
         self.draft_save.clicked.connect(self.save_draft)
         self.draft_open.clicked.connect(self.open_drafts)
+        self.idea_toggle.clicked.connect(self.toggle_ideas)
+        self.idea_review.clicked.connect(self.review_ideas)
+        self.idea_make.clicked.connect(self.make_idea_prompt)
+        self.idea_share.clicked.connect(lambda:self.share_ideas(False))
+        self.prompt_share.clicked.connect(lambda:self.share_ideas(True))
         self.memory_clear.clicked.connect(self.clear_memory)
         self.device.currentIndexChanged.connect(self.changed)
         self.mainmode.clicked.connect(lambda:self.changed(secondary=False))
@@ -219,6 +228,7 @@ class Freefall(Panel):
         self.draft_copy.setText(t('Копіювати','Копировать'))
         self.draft_save.setText(t('Зберегти','Сохранить'))
         self.draft_open.setText(t('Збережені ідеї','Сохранённые идеи'))
+        self.idea_labels()
         self.plan_unknown.setText(t('Планувати на екрані','Планировать на экране'))
         self.langtitle.setText(t('МОВА ГОЛОСУ Й ТЕКСТУ','ЯЗЫК ГОЛОСА И ТЕКСТА'))
         self.mictitle.setText(t('МІКРОФОН','МИКРОФОН'))
@@ -389,6 +399,113 @@ class Freefall(Panel):
             return ('window',self.bound.hwnd,self.bound.pid,self.bound.tid)
         return ('desktop',)
 
+    def idea_labels(self):
+        t=self.t
+        self.idea_toggle.setText(t('Зупинити запис ідей','Остановить запись идей') if self.idea_recording else t('Записувати ідеї','Записывать идеи'))
+        self.idea_status.setText((t('ЗАПИС ІДЕЙ · ','ЗАПИСЬ ИДЕЙ · ') if self.idea_recording else t('Ідеї · ','Идеи · '))+str(len(self.ideas.rows))+' / 40')
+        self.idea_review.setText(t('Переглянути / очистити','Просмотреть / очистить'))
+        self.idea_make.setText(t('Зробити промпт','Сделать промпт'))
+        self.idea_share.setText(t('Ідеї → ChatGPT','Идеи → ChatGPT'))
+        self.prompt_share.setText(t('Промпт → ChatGPT','Промпт → ChatGPT'))
+        self.idea_make.setEnabled(bool(self.ideas.rows))
+        self.idea_share.setEnabled(bool(self.ideas.rows))
+        self.prompt_share.setEnabled(bool(self.idea_prompt))
+        if self.ideas.error:self.idea_status.setText(t('Не вдалося прочитати попередній запис.','Не удалось прочитать предыдущую запись.'))
+
+    def idea_idle(self):
+        return not (self.busy or self.agent or self.pending or self.repeat_action or self.replacement or self.retired or self.realtime_audio is not None or self.voice_token)
+
+    def toggle_ideas(self,*_):
+        if self.idea_recording:
+            self.idea_recording=False
+            self.idea_labels()
+            self.say(self.t('Запис призупинено. Ідеї збережені.','Запись приостановлена. Идеи сохранены.'))
+            return
+        if not self.idea_idle() or self.ideas.error:
+            self.say(self.t('Заверши поточну дію або перевір запис ідей.','Заверши текущую задачу или проверь запись идей.'))
+            return
+        self.idea_recording=True
+        self.idea_labels()
+        self.say(self.t('Режим запису. Диктуй власні ідеї; вони не виконуються як команди. Esc зупиняє.','Режим записи. Диктуй свои идеи; они не выполняются как команды. Esc останавливает.'))
+        if not self.stream and not self.preview:self.listen()
+        if not self.stream and not self.preview:
+            self.idea_recording=False
+            self.idea_labels()
+
+    def handle_ideas(self,text):
+        cmd=idea_session.action(text)
+        if cmd=='start':
+            if not self.idea_recording:self.toggle_ideas()
+            else:self.idea_labels()
+            return True
+        if cmd=='pause' or (self.idea_recording and is_stop(text)):
+            if self.idea_recording:self.toggle_ideas()
+            self.close_mic()
+            self.set_status()
+            return True
+        if cmd in ('prompt','share_ideas','share_prompt') and (self.idea_recording or self.ideas.rows):
+            if cmd=='prompt':self.make_idea_prompt()
+            else:self.share_ideas(cmd=='share_prompt')
+            return True
+        if not self.idea_recording:return False
+        try:self.ideas.append(text)
+        except (OSError,ValueError):
+            self.idea_recording=False
+            self.idea_labels()
+            self.say(self.t('Запис призупинено: ліміт, приватні дані або помилка диска. Попередні ідеї збережені.','Запись приостановлена: лимит, личные данные или ошибка диска. Предыдущие идеи сохранены.'))
+            return True
+        self.idea_prompt=''
+        self.idea_labels()
+        self.listener_note.setText(self.t('Збережено ідею №','Сохранена идея №')+str(len(self.ideas.rows)))
+        return True
+
+    def review_ideas(self,*_):
+        if not self.idea_idle():return
+        from PySide6.QtWidgets import QInputDialog
+        self.authorizing=True
+        try:
+            text,ok=QInputDialog.getMultiLineText(self,self.t('Запис ідей','Запись идей'),self.t('Одна ідея на рядок. Порожній текст очищає сесію.','Одна идея на строку. Пустой текст очищает сессию.'),'\n'.join(self.ideas.rows))
+        finally:self.authorizing=False
+        if not ok:return
+        try:self.ideas.replace([s.strip() for s in text.splitlines() if s.strip()])
+        except (OSError,ValueError):
+            self.say(self.t('Не вдалося зберегти зміни.','Не удалось сохранить изменения.'))
+            return
+        self.idea_prompt=''
+        self.idea_labels()
+
+    def make_idea_prompt(self,*_):
+        if not self.idea_idle() or not self.ideas.rows:return
+        if not self.bot.ready():
+            self.say(self.t('Для формування промпта встанови Qwen у налаштуваннях.','Для формирования промпта установи Qwen в настройках.'))
+            return
+        self.idea_recording=False
+        self.idea_labels()
+        text=self.ideas.text()
+        lang=self.lang()
+        self.say(self.t('Об’єдную всі записані ідеї в промпт…','Объединяю все записанные идеи в промпт…'))
+        self.work('idea_prompt',lambda token:self.bot.compile_ideas(text,lang,token))
+
+    def share_ideas(self,prompt=False):
+        if not self.idea_idle():return
+        text=self.idea_prompt if prompt else self.ideas.text()
+        if not text:return
+        self.idea_recording=False
+        self.idea_labels()
+        # External handoff requires an explicit review; no auto-submit,
+        # no scraping or reading of the user's ChatGPT account.
+        from PySide6.QtWidgets import QInputDialog
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        self.authorizing=True
+        try:
+            reviewed,ok=QInputDialog.getMultiLineText(self,'ChatGPT',self.t('Перевір текст. OK — копіювати та відкрити ChatGPT. Встав і надішли самостійно.','Проверь текст. OK — копировать и открыть ChatGPT. Вставь и отправь самостоятельно.'),text)
+        finally:self.authorizing=False
+        if not ok or not reviewed.strip() or len(reviewed)>10000:return
+        QApplication.clipboard().setText(reviewed)
+        opened=QDesktopServices.openUrl(QUrl('https://chatgpt.com/'))
+        self.say(self.t('Текст скопійовано. Встав у чат через Ctrl+V і надішли.','Текст скопирован. Вставь в чат через Ctrl+V и отправь.') if opened else self.t('Текст скопійовано. Відкрий chatgpt.com вручну.','Текст скопирован. Открой chatgpt.com вручную.'))
+
     def routine_labels(self,*_):
         self.routine_mode.setText(self.t('Авто: пошук і класичний Блокнот','Авто: поиск и классический Блокнот')+(' · ON' if self.routine_mode.isChecked() else ' · OFF'))
         self.routine_mode.setToolTip(self.t('Лише введення в перевірений Windows Search і текстове поле вибраного класичного Блокнота. Інші дії потребують підтвердження. Esc — стоп.','Только ввод в проверенный Windows Search и текстовое поле выбранного классического Блокнота. Остальные действия требуют подтверждения. Esc — стоп.'))
@@ -540,6 +657,7 @@ class Freefall(Panel):
         self.last_voice_text=raw
         self.voice_raw.setText(self.t('Почув: ','Услышал: ')+raw)
         self.edit.show()
+        if hasattr(self,'ideas') and self.handle_ideas(raw):return
         # Preserve the user's exact wording in the model-driven mode.
         text=raw if self.visual_tasks.isChecked() else control.normalize_voice(raw)
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
@@ -807,6 +925,9 @@ class Freefall(Panel):
         self.work('realtime',lambda token:native_client.run_realtime(self.bot,lang,target,token,lambda value:self.native_event.emit(token,value),audio,key))
 
     def close_mic(self):
+        if getattr(self,'idea_recording',False):
+            self.idea_recording=False
+            self.idea_labels()
         self.cancel_partial()
         if self.voice_token:
             self.voice_token.set()
@@ -818,6 +939,9 @@ class Freefall(Panel):
             self.stream=None
 
     def abort(self,*_,keep_mic=False,keep_model=False):
+        if getattr(self,'idea_recording',False):
+            self.idea_recording=False
+            self.idea_labels()
         was_realtime=self.realtime_audio is not None
         self.plan_unknown_text=''
         self.plan_unknown.hide()
@@ -971,6 +1095,7 @@ class Freefall(Panel):
         self.accept_transcript(result)
 
     def dispatch_live(self,text,spoken=False):
+        if hasattr(self,'ideas') and self.handle_ideas(text):return
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
         kind,payload=route(text,active, bool(self.pending))
         if kind=='stop':
@@ -1136,6 +1261,12 @@ class Freefall(Panel):
                         self.plan_unknown_text=text
                         self.plan_unknown.show()
                     else:self.say(self.t('Уточни, що саме зробити або про що запитуєш.','Уточни, что именно сделать или о чём спрашиваешь.'))
+            elif kind=='idea_prompt':
+                if not drafts.valid(result):raise ValueError('invalid or oversized prompt')
+                self.idea_prompt=result
+                self.set_draft(result)
+                self.idea_labels()
+                self.say(self.t('Промпт з усіх ідей готовий. Переглянь або відкрий ChatGPT.','Промпт из всех идей готов. Просмотри или открой ChatGPT.'))
             elif kind=='answer':
                 self.memory.record(self.memory_scope,'answer',self.query.text(),result,'answer')
                 self.say(result)
