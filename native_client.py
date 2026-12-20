@@ -1,5 +1,6 @@
 """Run the pinned upstream Windows client and Hub on a private loopback socket."""
-import asyncio, os, secrets, subprocess
+import asyncio, os, secrets, subprocess, json
+from websockets.asyncio.server import ServerConnection
 from freefall.config import Config
 from freefall.server import Hub, listen
 from freefall.providers import get_provider
@@ -36,14 +37,39 @@ def executable(bound):
         return Path(buf.value).name
     finally:kernel.CloseHandle(wt.HANDLE(handle))
 
-async def launch(cfg,mode,cancel,task='',target=None):
+def project(frame,point):
+    region=frame.meta.get('region')
+    if not region or len(region)!=4:return
+    x,y=point['x'],point['y']
+    if not (0<=x<frame.width and 0<=y<frame.height):return
+    return (round(region[0]+(x+.5)*region[2]/frame.width),
+            round(region[1]+(y+.5)*region[3]/frame.height))
+
+async def launch(cfg,mode,cancel,task='',target=None,notify=None):
     if mode not in ('guide','background','dry-run') or (mode=='background' and not target):
         raise ValueError('invalid scope')
     key=secrets.token_hex(32)
     hub=Hub(cfg,owner_token=key)
-    async with listen(hub.websocket,'127.0.0.1',0,origins=[None],max_size=8<<20,close_timeout=2) as ws:
+    class DisplayConnection(ServerConnection):
+        async def send(self,message,*args,**kwargs):
+            await super().send(message,*args,**kwargs)
+            if not notify or not isinstance(message,str) or cancel.is_set():return
+            event=json.loads(message)
+            data=event['data']
+            if event['type']=='say':
+                notify(data['text'])
+            if event['type']!='computer.commands':return
+            for cmd in data['cmds']:
+                if not cmd.get('target'):continue
+                for session in hub.sessions:
+                    if session.ws is not self:continue
+                    for frame in session.ring.latest(cfg.ring_size):
+                        if frame.seq==cmd['frame_seq']:
+                            pos=project(frame,cmd['target'])
+                            if pos:notify(pos)
+    async with listen(hub.websocket,'127.0.0.1',0,create_connection=DisplayConnection,origins=[None],max_size=8<<20,close_timeout=2) as ws:
         address=f'ws://127.0.0.1:{ws.sockets[0].getsockname()[1]}/v1/session'
-        env=dict(os.environ,FREEFALL_OWNER_TOKEN=key,FREEFALL_OWNER_BRAIN=address,
+        env=dict(os.environ,USERPROFILE=str(brain.HOME),HOME=str(brain.HOME),FREEFALL_OWNER_TOKEN=key,FREEFALL_OWNER_BRAIN=address,
                  FREEFALL_OPENAI_COMPATIBLE_BASE_URL=cfg.base_urls['openai-compatible'])
         args=[str(brain.BIN/'freefall-windows.exe'),'--brain',address,'--mode',mode,'--seconds','300']
         if target:args+=['--private',target]
@@ -73,6 +99,6 @@ def check():
     output=asyncio.run(launch(cfg,'dry-run',threading.Event()))
     if 'brain verified' not in output:raise RuntimeError(output)
 
-def run(bot,mode,task,lang,target,cancel):
+def run(bot,mode,task,lang,target,cancel,notify):
     bot.start(cancel)
-    return asyncio.run(launch(config(bot,lang),mode,cancel,task,target))[-1300:]
+    return asyncio.run(launch(config(bot,lang),mode,cancel,task,target,notify))[-1300:]

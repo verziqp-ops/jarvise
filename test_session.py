@@ -33,6 +33,13 @@ class TestSession(unittest.TestCase):
         a.outbox.get(timeout=12)
         self.assertNotIn(('down',(400,300)),a.history)
 
+    def test_native_mapping(self):
+        from native_client import project
+        from types import SimpleNamespace
+        frame=SimpleNamespace(meta={'region':[-400,75,800,600]},width=400,height=300)
+        self.assertEqual(project(frame,dict(x=250,y=125)),(101,326))
+        self.assertIsNone(project(frame,dict(x=400,y=0)))
+
     def test_pointer(self):
         from PySide6.QtWidgets import QApplication
         from view import Pointer

@@ -20,6 +20,7 @@ from freefall.act.events import OSEvent
 class Freefall(Panel):
     result=Signal(object,object,object)
     progress=Signal(str)
+    native_event=Signal(object,object)
 
     def __init__(self,preview=False):
         super().__init__()
@@ -51,6 +52,8 @@ class Freefall(Panel):
                         self.device.addItem(d['name'],i)
                         if d['name']==options.get('mic'): self.device.setCurrentIndex(self.device.count()-1)
             except Exception: pass
+        self.native_event.connect(self.display_event)
+        self.native_active=False
         self.result.connect(self.finish)
         self.progress.connect(self.modelnote.setText)
         self.language.currentIndexChanged.connect(self.changed)
@@ -202,6 +205,7 @@ class Freefall(Panel):
         self.cursor.hide()
 
     def abort(self):
+        self.native_active=False
         if self.agent:
             self.agent.stop()
             self.agent=None
@@ -252,7 +256,7 @@ class Freefall(Panel):
             self.abort()
         if not self.busy and self.bot.proc and time.monotonic()-self.idle_at>180:
             self.bot.stop()
-        if self.bound and self.cursor.isVisible():
+        if self.bound and self.cursor.isVisible() and not self.native_active:
             try: self.cursor.place(self.bound.global_pos())
             except Exception:
                 self.fault()
@@ -288,6 +292,9 @@ class Freefall(Panel):
             return
         if token is not self.cancel or token.is_set():return
         self.busy=False
+        if kind=='native':
+            self.native_active=False
+            self.cursor.hide()
         self.idle_at=time.monotonic()
         self.set_status()
         try:
@@ -408,7 +415,14 @@ class Freefall(Panel):
                 QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         lang=self.lang()
         self.say('Freefall · '+mode+'   /   Esc')
-        self.work('native',lambda token:native_client.run(self.bot,mode,text,lang,target,token))
+        self.native_active=True
+        self.work('native',lambda token:native_client.run(self.bot,mode,text,lang,target,token,
+            lambda value:self.native_event.emit(token,value)))
+
+    def display_event(self,token,value):
+        if self.native_active and token is self.cancel and not token.is_set():
+            if isinstance(value,tuple):self.cursor.place(value)
+            else:self.say(value)
 
     def think(self,text,kind):
         if not brain.ready():
@@ -512,6 +526,8 @@ class Freefall(Panel):
 
 def main():
     if os.name!='nt' or not brain.HOME.is_dir(): sys.exit(2)
+    import freefall.safety.acting as acting
+    acting.lock_path=lambda:brain.HOME/'.freefall'/acting.FILE_NAME
     from freefall._win32 import ensure_dpi_aware
     ensure_dpi_aware()
     app=QApplication(sys.argv)
@@ -525,6 +541,8 @@ def main():
         assert (brain.BIN/'speech/small.bin').stat().st_size>100000000
         assert (brain.BIN/'llama/llama-server.exe').exists()
         assert control.parse('відкрий Google і знайди краба')==[('web','краба')]
+        with acting.acting():
+            assert acting.lock_path().is_relative_to(brain.HOME)
         native_client.check()
         window.settings.click()
         window.language.setCurrentIndex(1)
