@@ -152,3 +152,29 @@ class TestVoiceCorrection(unittest.TestCase):
         self.assertEqual(d.win.PostMessage.call_count,2)
         d.move.assert_not_called()
         with self.assertRaises(ValueError):cursor.mouse('click',1,(999,456))
+
+
+class TestNaturalIntentAndUIA(unittest.TestCase):
+    def test_colloquial_fast_path(self):
+        for phrase in ('чуєш тіп открой гугл','чуєш, ну тіпа зайди в гугл','можеш відкрити Google?','відкрац гугл'):
+            self.assertEqual(control.parse(phrase),[('open','google')],phrase)
+        self.assertEqual(control.parse('найди мені там фотку банана'),[('images','банана')])
+        self.assertEqual(control.parse('зроби звук трохи тихіше'),[('volume',-2)])
+        self.assertEqual(control.parse('не відкрий гугл'),[])
+        self.assertEqual(control.parse('ти відкрив гугл?'),[])
+    def test_intent_only_classifies(self):
+        from natural_intent import validate_intent
+        self.assertEqual(validate_intent('{"kind":"task"}'),'task')
+        self.assertEqual(validate_intent('{"kind":"answer"}'),'answer')
+        for raw in ('{"kind":"task","command":"click"}','{"kind":"approve"}','[]','{"kind":[]}','garbage'):
+            self.assertEqual(validate_intent(raw),'clarify')
+    def test_uia_unique_name_and_bounds(self):
+        from uia_read import sanitize,match_point,context_hint
+        rows=sanitize([{'name':'Save','type':'ControlType.Button','rect':[110,220,170,260]},
+                       {'name':'Cancel','type':'ControlType.Button','rect':[200,220,260,260]},
+                       {'name':'Outside','type':'ControlType.Button','rect':[0,0,5,5]}],(100,200),(300,200))
+        self.assertEqual(len(rows),2)
+        self.assertEqual(match_point(rows,'натисни кнопку зберегти'),(40,40))
+        self.assertIsNone(match_point(rows+rows[:1],'натисни Save'))
+        self.assertIsNone(match_point(rows,'натисни невідому'))
+        self.assertIn('Save',context_hint(rows,(300,200)))

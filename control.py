@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 from freefall import instant, commands
+from natural_intent import normalize
 from freefall.act.events import OSEvent
 from freefall.act.mapping import Mapping
 
@@ -30,16 +31,7 @@ ALIASES = {'гугл':'google','ютуб':'youtube','ютюб':'youtube','спо
            'спотифай':'spotify','телеграм':'telegram','діскорд':'discord','дискорд':'discord'}
 
 def normalize_voice(text):
-    """Only repair known prefixes/known site commands; never infer approvals."""
-    raw=text.strip()
-    if '?' in raw:return raw
-    # Strip conversational lead-ins, not negations or arbitrary words.
-    s=re.sub(r'^(?:(?:джарвіс|джарвис|jarvis|freefall|фріфолл?|слухай|чуєш|дивись|дивися|давай|будь ласка|можеш|можна|пожалуйста|можешь)[, ]+)+','',raw,flags=re.I)
-    match=re.fullmatch(r'(відкрий|відкрац|відкрай|відкраї|відкри|відкрій|відкрити|відкрив|открой|откри|open|запусти)\s+(гугл|гугл[еа]|google|ютуб|ютюб|youtube|телеграм|telegram|discord|діскорд|спотіфай|spotify)[ .,!?]*',s,re.I)
-    # "відкрив" is past tense, not permission to act.
-    if match and match[1].lower()!='відкрив':
-        return 'відкрий '+match[2].lower().replace('гугле','гугл').replace('гугла','гугл')
-    return s or raw
+    return normalize(text)
 
 def spoken_question(text):
     s=normalize_voice(text).strip().lower()
