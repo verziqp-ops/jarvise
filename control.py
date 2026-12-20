@@ -29,6 +29,10 @@ SHORTCUTS = {
 ALIASES = {'гугл':'google','ютуб':'youtube','ютюб':'youtube','спотіфай':'spotify',
            'спотифай':'spotify','телеграм':'telegram','діскорд':'discord','дискорд':'discord'}
 
+def action_request(text):
+    s=text.strip().lower()
+    return bool(re.match(r'^(?:відкрий|запусти|знайди|пошукай|натисни|перемкни|перетягни|введи|набери|заповни|открой|найди|поищи|нажми|переключи|перетащи|заполни|open|find|search|click|drag|switch|type)\s+\S',s))
+
 def parse(text):
     s = re.sub(r'\s+', ' ', text.strip()).strip(' .,!?').lower()
     s = re.sub(r'^(?:фріфол|фрифолл?|freefall|фріфолл|будь ласка|пожалуйста|можеш|можешь)[, ]+', '', s)
@@ -44,6 +48,11 @@ def parse(text):
         return [('file',re.sub(r'^\S+ \S+\s*','',s))]
     if re.match(r'^(?:знайди на екрані|найди на экране) ',s):
         return [('point',text)]
+    image_search=re.fullmatch(r'(?:(?:відкрий|открой|open) google (?:і|и|and) )?(?:знайди|найди|пошукай|поищи|find|search for) (?:фото|картинку|картинки|зображення|изображение|images? of|photos? of) (.+)',s)
+    if image_search:
+        return [('images',image_search[1])]
+    if re.fullmatch(r'(?:погугли|знайди в google|найди в google|search google for) .+',s):
+        return [('web',re.sub(r'^(?:погугли|знайди в google|найди в google|search google for) ','',s))]
     search = re.fullmatch(r'(?:(?:відкрий|открой|open|запусти) (google|youtube)[, ]+(?:(?:і|и|and) )?(?:(?:потім|потом|then) )?)?(?:найди|знайди|погугли|пошукай|поищи|search for|find) (?:(?:на|в|у|on) (youtube|google|гуглі|гугле|ютубі|ютубе) )?(.+)',s)
     if search:
         return [('video' if (search[2] or search[1] or '').startswith(('ют','youtube')) else 'web',search[3])]
@@ -120,8 +129,9 @@ def launch(kind,value):
         if not value:
             raise ValueError('name')
         os.startfile('search-ms:query='+quote_plus(value,safe='').replace('+','%20')+'&crumb=location:'+quote_plus(str(Path.home())).replace('+','%20'))
-    elif kind in ('web','video'):
-        os.startfile(('https://www.google.com/search?q=' if kind=='web' else 'https://www.youtube.com/results?search_query=')+quote_plus(value))
+    elif kind in ('web','video','images'):
+        prefix={'web':'https://www.google.com/search?q=','images':'https://www.google.com/search?tbm=isch&q=','video':'https://www.youtube.com/results?search_query='}[kind]
+        os.startfile(prefix+quote_plus(value))
     elif value in SITES:
         os.startfile(SITES[value])
     else:

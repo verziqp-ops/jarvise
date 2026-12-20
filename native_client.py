@@ -56,15 +56,23 @@ async def launch(cfg,mode,cancel,task='',target=None,notify=None):
             if not notify or not isinstance(message,str) or cancel.is_set():return
             event=json.loads(message)
             data=event['data']
-            if event['type']=='say':
+            kind=event.get('type')
+            if kind=='say':
                 notify(data['text'])
-            if event['type']!='computer.commands':return
-            for cmd in data['cmds']:
+            if kind=='computer.label.updated' and data.get('label'):
+                notify('Freefall · '+str(data['label']))
+            # Preview only: execution still passes through the upstream gate.
+            if kind=='computer.safety.started':
+                cmds=[data]
+            elif kind=='computer.commands':
+                cmds=data.get('cmds',[])
+            else:return
+            for cmd in cmds:
                 if not cmd.get('target'):continue
                 for session in hub.sessions:
                     if session.ws is not self:continue
                     for frame in session.ring.latest(cfg.ring_size):
-                        if frame.seq==cmd['frame_seq']:
+                        if frame.seq==cmd.get('frame_seq'):
                             pos=project(frame,cmd['target'])
                             if pos:notify(pos)
     async with listen(hub.websocket,'127.0.0.1',0,create_connection=DisplayConnection,origins=[None],max_size=8<<20,close_timeout=2) as ws:
@@ -83,8 +91,8 @@ async def launch(cfg,mode,cancel,task='',target=None,notify=None):
                 if cancel.is_set():raise InterruptedError
                 await asyncio.sleep(.1)
             output=result.result()[0].decode('utf8','replace').strip()
-            if proc.returncode:raise RuntimeError(output[-500:])
-            return output
+            if proc.returncode:raise RuntimeError(output[-500:] or f'Freefall client exit {proc.returncode}')
+            return output or 'Freefall client finished without a result.'
         finally:
             if proc.returncode is None:
                 proc.kill()

@@ -12,6 +12,9 @@ class Routing(unittest.TestCase):
           'открой ютуб и найди игру':[('video','игру')],
           'Відкрий пж Google і зменши звук на 10':[('open','google'),('volume',-10)],
           'знайди файл краб':[('file','краб')],
+          'знайди фото банана':[('images','банана')],
+          'Відкрий Google і знайди фото банана':[('images','банана')],
+          'найди картинку кота':[('images','кота')],
           'прокрути вниз':[('scroll',-3)],
           'прокрути вверх':[('scroll',3)],
           'не натисни тут':[],
@@ -25,6 +28,12 @@ class Routing(unittest.TestCase):
         }
         for s,v in cases.items():
             with self.subTest(s=s):self.assertEqual(control.parse(s),v)
+
+    def test_action_request(self):
+        self.assertTrue(control.action_request('відкрий калькулятор'))
+        self.assertTrue(control.action_request('знайди фото'))
+        self.assertFalse(control.action_request('що на екрані?'))
+        self.assertFalse(control.action_request('не відкрий сайт'))
 
     def test_point(self):
         self.assertEqual(control.parse('знайди на екрані слово'),[('point','знайди на екрані слово')])

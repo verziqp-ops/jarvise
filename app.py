@@ -69,6 +69,7 @@ class Freefall(Panel):
         self.repeat_mode.toggled.connect(self.change_repeat)
         self.stop_live.clicked.connect(self.abort)
         self.native_active=False
+        self.native_pointer=False
         self.result.connect(self.finish)
         self.progress.connect(self.modelnote.setText)
         self.language.currentIndexChanged.connect(self.changed)
@@ -197,7 +198,8 @@ class Freefall(Panel):
     def refresh_targets(self):
         if self.busy or self.agent or self.repeat_action or self.replacement:self.abort()
         self.bound=None
-        self.clear_pending()
+        self.native_pointer=False
+        self.clear_pending(hide_cursor=True)
         self.target.clear()
         self.target.addItem(self.t('Увесь екран (основний монітор)','Весь экран (основной монитор)'), 'desktop')
         self.target.addItem(self.t('Вибери вікно','Выбери окно'))
@@ -235,11 +237,11 @@ class Freefall(Panel):
         self.tab(0)
         self.pages.currentWidget().verticalScrollBar().setValue(0)
 
-    def clear_pending(self):
+    def clear_pending(self,hide_cursor=False):
         self.pending=None
         self.approve.hide()
         self.reject.hide()
-        self.cursor.hide()
+        if hide_cursor or not self.bound:self.cursor.hide()
 
     def change_live(self,on):
         self.live_enabled=bool(on)
@@ -267,6 +269,7 @@ class Freefall(Panel):
 
     def abort(self,*_,keep_mic=False):
         self.native_active=False
+        self.native_pointer=False
         self.replacement=None
         self.repeat_requested=False
         if self.repeat_action:self.repeat_action.stop()
@@ -281,7 +284,7 @@ class Freefall(Panel):
         self.shot=None
         self.bot.stop()
         self.busy=False
-        self.clear_pending()
+        self.clear_pending(hide_cursor=True)
         if not keep_mic:self.close_mic()
         self.set_status()
         self.reply.setText(self.t('Зупинено.','Остановлено.'))
@@ -331,10 +334,12 @@ class Freefall(Panel):
             self.abort()
         if not self.busy and self.bot.proc and time.monotonic()-self.idle_at>180:
             self.bot.stop()
-        if self.bound and self.cursor.isVisible() and not self.native_active:
+        if self.bound and self.cursor.isVisible() and not self.native_active and not self.native_pointer:
             try: self.cursor.place(self.bound.global_pos())
-            except Exception:
-                self.fault()
+            except Exception as exc:
+                self.bound=None
+                self.cursor.hide()
+                self.fault(exc)
         if self.stream and (not self.busy or self.live_enabled) and not self.voice_token:
             while not self.audio.empty():
                 pcm=self.audio.get_nowait()
@@ -439,7 +444,7 @@ class Freefall(Panel):
         self.busy=False
         if kind=='native':
             self.native_active=False
-            self.cursor.hide()
+            if not self.bound:self.cursor.hide()
         self.idle_at=time.monotonic()
         self.set_status()
         try:
@@ -457,15 +462,22 @@ class Freefall(Panel):
             else:
                 self.shot=None
                 self.say(result)
-        except Exception:
-            self.fault()
+        except Exception as exc:
+            self.fault(exc)
 
-    def fault(self):
+    def fault(self,exc=None):
         if self.agent or self.repeat_action:self.abort()
         self.repeat_requested=False
         self.shot=None
         self.clear_pending()
-        self.say(self.t('Дію зупинено. Перевір вікно, модель або повтори команду точніше.','Действие остановлено. Проверь окно, модель или повтори команду точнее.'))
+        detail=(type(exc).__name__+': '+str(exc))[:500] if exc is not None else ''
+        message=self.t('Дію зупинено. Перевір вікно, модель або повтори команду точніше.','Действие остановлено. Проверь окно, модель или повтори команду точнее.')
+        if detail:message+='\n'+detail
+        self.say(message)
+        if detail and not self.preview:
+            try:
+                (brain.HOME/'last-action-error.txt').write_text(detail,encoding='utf8')
+            except OSError:pass
 
     def send_text(self):
         if (self.busy and not self.live_enabled) or not self.line.text().strip(): return
@@ -493,6 +505,13 @@ class Freefall(Panel):
             self.say(self.t('Підтвердь крок або скажи «стоп».','Подтверди шаг или скажи «стоп».'))
             return
         self.clear_pending()
+        self.native_pointer=False
+        if self.bound:
+            try:self.cursor.place(self.bound.global_pos())
+            except Exception as exc:
+                self.bound=None
+                self.fault(exc)
+                return
         self.repeat_requested=False
         self.query.setText(text)
         self.query.show()
@@ -505,11 +524,18 @@ class Freefall(Panel):
                 self.original(text)
                 return
             actions=control.parse(text)
-            if not actions or actions[0][0] in ('point','locate','screen','task'):
-                self.think(text,actions[0][0] if actions else 'answer')
+            # Multi-step actions use the real upstream background client.
+            # Never silently expand the selected app's capture/input scope.
+            if self.secondary and self.bound and (
+                    (actions and actions[0][0] in ('task','images','web','video')) or
+                    (not actions and control.action_request(text))):
+                self.original(text,mode='background')
                 return
-            if self.secondary and any(k in ('open','file','web','video','keys') for k,v in actions):
-                self.say(self.t('Для запуску програм, пошуку чи системних клавіш вибери основний курсор.','Для запуска приложений, поиска или системных клавиш выбери основной курсор.'))
+            if not actions or actions[0][0] in ('point','locate','screen','task'):
+                self.think(text,actions[0][0] if actions else ('task' if control.action_request(text) else 'answer'))
+                return
+            if self.secondary and any(k in ('open','file','web','video','images','keys') for k,v in actions):
+                self.say(self.t('Для запуску інших програм або системних клавіш вибери Увесь екран.','Для запуска других программ или системных клавиш выбери Весь экран.'))
                 return
             if self.secondary and not self.bound and any(k!='volume' for k,v in actions):
                 self.tab(1)
@@ -518,7 +544,7 @@ class Freefall(Panel):
             for kind,value in actions:
                 self.execute(kind,value)
             self.say(self.t('Дії надіслано у вибране вікно.','Действия отправлены в выбранное окно.') if self.bound else self.t('Готово.','Готово.'))
-        except Exception: self.fault()
+        except Exception as exc:self.fault(exc)
 
     def prepare_repeat(self,text):
         if self.engine.currentIndex():
@@ -546,7 +572,7 @@ class Freefall(Panel):
     def execute(self,k,v):
         d=self.desktop
         b=self.bound
-        if k in ('web','video','file','open'): control.launch(k,v)
+        if k in ('web','video','images','file','open'): control.launch(k,v)
         elif k=='volume':
             for _ in range((abs(v)+1)//2):
                 d.keys(('volumeup' if v>0 else 'volumedown',))
@@ -577,9 +603,9 @@ class Freefall(Panel):
             return self.bound.image()
         return ImageGrab.grab()
 
-    def original(self,text):
+    def original(self,text,mode=None):
         from PySide6.QtWidgets import QMessageBox
-        mode=['','guide','dry-run','background'][self.engine.currentIndex()]
+        mode=mode or ['','guide','dry-run','background'][self.engine.currentIndex()]
         if not brain.ready() or ((self.secondary or mode=='background') and not self.bound):
             self.tab(1)
             self.modelnote.setText(self.t('Потрібна Qwen. Для фону вибери додатковий курсор і вікно.','Нужна Qwen. Для фона выбери второй курсор и окно.'))
@@ -600,12 +626,15 @@ class Freefall(Panel):
         lang=self.lang()
         self.say('Freefall · '+mode+'   /   Esc')
         self.native_active=True
+        self.native_pointer=False
         self.work('native',lambda token:native_client.run(self.bot,mode,text,lang,target,token,
             lambda value:self.native_event.emit(token,value)))
 
     def display_event(self,token,value):
         if self.native_active and token is self.cancel and not token.is_set():
-            if isinstance(value,tuple):self.cursor.place(value)
+            if isinstance(value,tuple):
+                self.native_pointer=True
+                self.cursor.place(value)
             else:self.say(value)
 
     def think(self,text,kind):
@@ -647,12 +676,12 @@ class Freefall(Panel):
         self.idle_at=time.monotonic()
         if kind=='step':
             try:self.mark(result,'task')
-            except Exception:self.fault()
+            except Exception as exc:self.fault(exc)
             return
         self.agent=None
         self.clear_pending()
         self.shot=None
-        if kind=='error':self.fault()
+        if kind=='error':self.fault(result)
         elif result.status=='done' and result.verified_p and result.verified_p>=.5:
             self.say(self.t('Перевірено на екрані. ','Проверено на экране. ')+result.summary)
         else:
@@ -667,6 +696,7 @@ class Freefall(Panel):
             if kind=='locate' and self.repeat_requested:kind='repeat'
         self.repeat_requested=False
         self.verify(p)
+        self.native_pointer=False
         if self.bound:
             point=self.bound.shift(p)
             target=self.bound.child()

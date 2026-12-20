@@ -83,3 +83,15 @@ class TestLiveActions(unittest.TestCase):
             self.assertTrue(is_stop(s))
         self.assertFalse(is_stop('не стоп'))
         self.assertEqual(repeat_text('Натискай кнопку x2'),'натисни кнопку x2')
+
+class TestCursorLifecycle(unittest.TestCase):
+    def test_clear_pending_keeps_bound_cursor(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(pending=object(),approve=Mock(),reject=Mock(),cursor=Mock(),bound=object())
+        Freefall.clear_pending(ui)
+        self.assertIsNone(ui.pending)
+        ui.cursor.hide.assert_not_called()
+        Freefall.clear_pending(ui,hide_cursor=True)
+        ui.cursor.hide.assert_called_once()
