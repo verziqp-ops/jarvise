@@ -323,6 +323,7 @@ class TestCorroboratedTarget(unittest.TestCase):
         self.assertIsNone(corroborated_center([dict(rows[0],type='ControlType.Edit')],'Save',(401,300),(800,600)))
 
 
+@unittest.skipUnless(os.name=='nt','Win32')
 class TestIndependentWindowInput(unittest.TestCase):
     def test_window_local_text(self):
         import win32gui as w,win32process as proc,win32api,win32con as c,threading

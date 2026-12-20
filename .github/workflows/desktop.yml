@@ -1,7 +1,7 @@
 name: Freefall Windows
 on:
   push:
-    branches: [main]
+    branches: [main, feature/jarvis-live-screen]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
         run: python -m compileall -q -x '(^|[\\/])original([\\/]|$)' app.py listener.py brain.py planner.py session.py live_runtime.py
       - name: Check voice routing and two-window isolation
         id: tests
-        run: python -m unittest -v test_desktop test_session test_live_runtime
+        run: python -m unittest -v test_desktop test_session test_live_runtime test_intelligence
       - name: Package offline voice and CPU engines
         run: python build.py
       - name: Verify single EXE on a separate E drive

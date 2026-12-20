@@ -6,13 +6,41 @@ from listener import route
 HANGOVER_MS=550
 def new_vad():
     # Upstream replay measured word truncation below 500 ms.
-    return EnergyVAD(hangover_ms=HANGOVER_MS,max_utterance_s=16)
+    return AdaptiveVoice(hangover_ms=HANGOVER_MS,max_utterance_s=60)
 
 def needs_review(raw,normalized,enabled,active=False,pending=False):
     kind,_=route(normalized,active,pending)
-    if kind in ('stop','status','approve','no_pending','recall','greeting'):return False
+    if kind in ('pause','resume','stop','status','approve','no_pending','recall','greeting'):return False
     if enabled:return True
     # An explicit open verb with a missing/nonsensical destination should
     # never become a visual task that guesses which site to open.
     s=' '.join(normalized.lower().strip(' .,!?').split())
     return bool(re.fullmatch(r'(?:відкрий|открой|open|зайди|перейди|запусти)(?:\s+(?:на|в|у|до|мені|мне|там|сюди|туда|щось|что-то))*',s))
+
+class AdaptiveVoice(EnergyVAD):
+    """Allow thinking pauses in longer sentences while keeping short commands responsive."""
+    def feed(self,pcm,*,emit_speech=True):
+        length=len(self._buf)
+        self.hangover_ms=1000 if length>=160000 else 760 if length>=64000 else 550
+        return super().feed(pcm,emit_speech=emit_speech)
+
+def parse_terms(source):
+    from context_memory import SENSITIVE
+    terms={}
+    for line in source.splitlines():
+        if not line.strip():continue
+        key,sep,value=line.partition('=')
+        key,value=key.strip().casefold(),value.strip()
+        if (not sep or not re.fullmatch(r"[\w’' -]{1,60}",key) or
+            not re.fullmatch(r"[\w’' .+#-]{1,60}",value) or SENSITIVE.search(line)
+            or re.findall(r'\d+',key)!=re.findall(r'\d+',value) or key in terms or len(terms)>=128):
+            raise ValueError('invalid vocabulary')
+        terms[key]=value
+    return terms
+
+def corrected(text,terms):
+    """One pass over complete terms. Protect quoted literals, URLs, paths and filenames."""
+    if not terms:return text
+    names='|'.join(map(re.escape,sorted(terms,key=len,reverse=True)))
+    pattern=r'(".*?"|«.*?»|\S*[:/\\]\S+|\S+\.\w+)|(?<!\w)(?:'+names+r')(?!\w)'
+    return re.sub(pattern,lambda m:m[0] if m[1] else terms.get(m[0].casefold(),m[0]),text,flags=re.I)

@@ -22,7 +22,7 @@ from live_runtime import Goal, Warmup, cached_frame
 from window_input import text_ok
 from context_memory import ContextMemory
 from natural_intent import validate_intent
-from voice_review import new_vad, needs_review
+from voice_review import new_vad, needs_review, parse_terms, corrected
 from visual_task import whole_desktop_goal
 from uia_read import scoped_reader, match_point
 import updates
@@ -48,6 +48,7 @@ class Freefall(Panel):
         self.bot=brain.Brain()
         self.warmup=Warmup()
         self.live_goal=None
+        self.paused_goal=None
         self.next_goal=None
         self.cursor=Pointer()
         self.stream=self.bound=self.pending=None
@@ -98,7 +99,7 @@ class Freefall(Panel):
         self.repeat_action=None
         self.shot=None
         self.busy=self.downloading=False
-        self.audio=queue.Queue(maxsize=60)
+        self.audio=queue.Queue(maxsize=1000)
         self.cancel=threading.Event()
         self.closed=threading.Event()
         self.cfg=brain.HOME/'settings.json'
@@ -106,6 +107,13 @@ class Freefall(Panel):
         except (OSError,ValueError): options={}
         self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True))
         self.memory_toggle.setChecked(self.memory.enabled)
+        self.terms_path=brain.HOME/'terms.txt'
+        self.terms={}
+        if not preview and self.terms_path.exists():
+            try:self.terms=parse_terms(self.terms_path.read_text('utf8'))
+            except (OSError,ValueError):pass
+        self.projects_button.clicked.connect(self.manage_projects)
+        self.terms_button.clicked.connect(self.edit_terms)
         self.voice_review.setChecked(options.get('voice_review_v2',False))
         self.visual_tasks.setChecked(options.get('visual_tasks',True))
         self.qwen.setCurrentIndex(int(options.get('qwen','2b')=='4b'))
@@ -221,6 +229,8 @@ class Freefall(Panel):
         self.line.setPlaceholderText(t('Напиши команду або запитання…','Напиши команду или вопрос…'))
         self.send.setToolTip(t('Надіслати · Enter','Отправить · Enter'))
         self.composer_title.setText(t('ТЕКСТОВА КОМАНДА · ENTER','ТЕКСТОВАЯ КОМАНДА · ENTER'))
+        self.projects_button.setText(self.t('Проєкти · пошук та експорт','Проекты · поиск и экспорт'))
+        self.terms_button.setText(self.t('Словник вимови','Словарь произношения'))
         self.voice_review_labels()
         self.visual_labels()
         self.routine_labels()
@@ -511,6 +521,11 @@ class Freefall(Panel):
         self.routine_mode.setToolTip(self.t('Лише введення в перевірений Windows Search і текстове поле вибраного класичного Блокнота. Інші дії потребують підтвердження. Esc — стоп.','Только ввод в проверенный Windows Search и текстовое поле выбранного классического Блокнота. Остальные действия требуют подтверждения. Esc — стоп.'))
 
     def set_draft(self,text):
+        if not text:
+            self.local_draft=''
+            self.draft_scope=None
+            for widget in (self.draft_copy,self.draft_save):widget.hide()
+            return
         if not drafts.valid(text):return
         self.local_draft=text
         self.draft_scope=self.scope()
@@ -643,6 +658,35 @@ class Freefall(Panel):
             except (OSError,ValueError,TypeError):
                 self.voice_review_note.setText(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
+    def manage_projects(self):
+        import projects,sqlite3
+        if self.preview or not self.idea_idle() or self.idea_recording:return
+        self.close_mic()
+        self.set_status()
+        self.authorizing=True
+        try:projects.manage(self,brain.HOME)
+        except (ValueError,OSError,sqlite3.Error):
+            self.say(self.t('Помилка сховища проєктів на E.','Ошибка хранилища проектов на E.'))
+        finally:self.authorizing=False
+
+    def edit_terms(self):
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
+        initial='\n'.join(f'{key} = {value}' for key,value in self.terms.items())
+        self.authorizing=True
+        try:
+            value,ok=QInputDialog.getMultiLineText(self,self.terms_button.text(),
+                self.t('Один термін на рядок. Приклад — спотіфай = Spotify','Один термин в строке. Пример — спотифай = Spotify'),initial)
+            if not ok:return
+            terms=parse_terms(value)
+            if not self.preview:
+                temp=self.terms_path.with_suffix('.tmp')
+                temp.write_text(value,'utf8')
+                temp.replace(self.terms_path)
+            self.terms=terms
+        except (OSError,ValueError):
+            QMessageBox.warning(self,'Jarvis',self.t('Перевір формат словника та місце на E.','Проверь формат словаря и место на E.'))
+        finally:self.authorizing=False
+
     def correct(self):
         # Editing a transcript is not a request to cancel an active job.
         text=self.last_voice_text or self.query.text()
@@ -654,12 +698,19 @@ class Freefall(Panel):
         self.line.selectAll()
 
     def accept_transcript(self,result):
-        raw=result.strip()[:1200]
+        if len(result.strip())>1200:
+            self.line.setMaxLength(max(self.line.maxLength(),len(result)))
+            self.line.setText(result)
+            self.listener_note.setText(self.t('Довга фраза. Розділи на частини до 1200 символів.','Длинная фраза. Раздели на части до 1200 символов.'))
+            return
+        raw=result.strip()
         self.last_voice_text=raw
         self.voice_raw.setText(self.t('Почув: ','Услышал: ')+raw)
         self.edit.show()
         if hasattr(self,'ideas') and self.handle_ideas(raw):return
-        # Preserve the user's exact wording in the model-driven mode.
+        if route(raw)[0]=='task':
+            candidate=corrected(raw,getattr(self,'terms',{}))
+            if route(candidate)[0]=='task':raw=candidate
         text=raw if self.visual_tasks.isChecked() else control.normalize_voice(raw)
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
         if needs_review(raw,text,self.voice_review.isChecked(),active,bool(self.pending)):
@@ -960,6 +1011,7 @@ class Freefall(Panel):
         self.native_pointer=False
         self.replacement=None
         self.live_goal=None
+        self.paused_goal=None
         self.next_goal=None
         if self.agent and self.memory_scope is not None:
             self.memory.record(self.memory_scope,'task',self.active_task,'Stopped by user or session change','stopped')
@@ -1001,10 +1053,10 @@ class Freefall(Panel):
         self.tab(0)
         try:
             import sounddevice as sd
-            self.audio=queue.Queue(maxsize=60)
+            self.audio=queue.Queue(maxsize=1000)
             self.vad=new_vad()
             def feed(data,frames,stamp,flags):
-                if not self.authorizing and (not self.busy or self.live_enabled or self.observing) and not self.voice_token:
+                if not self.authorizing and (not self.busy or self.live_enabled or self.observing):
                     try: self.audio.put_nowait(bytes(data))
                     except queue.Full: pass
             self.stream=sd.RawInputStream(device=self.device.currentData(),samplerate=16000,channels=1,
@@ -1070,7 +1122,8 @@ class Freefall(Panel):
                         return
             if self.live_enabled and self.voice_speaking and not self.partial_token:
                 chunk=self.vad.utterance()
-                if brain.partial_worthwhile() and len(chunk)>=128000 and time.monotonic()-self.partial_at>=5:
+                fast=brain.partial_worthwhile()
+                if (56000 if fast else 128000)<=len(chunk)<480000 and time.monotonic()-self.partial_at>=(2 if fast else 6):
                     self.start_partial(chunk,'auto' if self.detect.isChecked() else self.lang(),self.turbo.isChecked())
         self.tick_repeat()
         self.tick_screen()
@@ -1102,6 +1155,24 @@ class Freefall(Panel):
         kind,payload=route(text,active, bool(self.pending))
         if kind=='stop':
             self.abort()
+            return
+        if kind=='pause':
+            goal=self.live_goal
+            if not self.agent or not goal:
+                self.listener_note.setText(self.t('Немає активного плану.','Нет активного плана.'))
+                return
+            self.abort(keep_mic=True)
+            self.paused_goal=goal
+            self.listener_note.setText(self.t('Пауза. Скажи «продовжуй».','Пауза. Скажи «продолжай».'))
+            return
+        if kind=='resume':
+            goal=self.paused_goal
+            if not goal or goal.scope!=self.scope() or self.agent or self.busy or self.pending or self.replacement:
+                self.listener_note.setText(self.t('Немає паузи в цій області.','Нет паузы в этой области.'))
+                return
+            self.paused_goal=None
+            self.next_goal=goal
+            self.replacement=goal.render()
             return
         if kind=='approve':
             self.confirm()
@@ -1315,7 +1386,7 @@ class Freefall(Panel):
             self.voice_token=None
         if self.stream:
             self.voice_speaking=False
-            self.audio=queue.Queue(maxsize=60)
+            self.audio=queue.Queue(maxsize=1000)
             self.vad=new_vad()
         self.edit.hide()
         self.line.clear()
@@ -1324,6 +1395,7 @@ class Freefall(Panel):
         self.dispatch_live(text)
 
     def command(self,text):
+        self.paused_goal=None
         words=text.lower().strip(' .,!?')
         if is_stop(text):
             self.abort()
@@ -1620,6 +1692,11 @@ class Freefall(Panel):
             detail=getattr(result,'error',None) or getattr(result,'summary',None) or result.status
             if 'no permitted planner command' in str(detail):
                 reasons={
+                    'malformed_response':self.t('відповідь не відповідає JSON','ответ не соответствует JSON'),
+                    'scope_no_text':self.t('ця область не підтримує ввід тексту','эта область не поддерживает ввод текста'),
+                    'focus_missing':self.t('вибери поле для тексту','выбери поле ввода'),
+                    'invalid_coordinates':self.t('помилка координат','ошибка координат'),
+                    'unsupported_launch':self.t('модель запропонувала недоступний прямий запуск','модель предложила недоступный прямой запуск'),
                     'target_name_missing':self.t('модель не назвала ціль','модель не назвала цель'),
                     'target_not_verified':self.t('не підтверджено об’єкт на екрані','объект на экране не подтверждён'),
                     'repeated_action':self.t('повтор тієї самої дії','повтор того же действия'),

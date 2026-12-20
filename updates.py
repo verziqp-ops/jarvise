@@ -3,7 +3,7 @@ import json
 import re
 import urllib.request
 
-VERSION='0.2.2'
+VERSION='0.3.0'
 REPO='verziqp-ops/jarvise'
 API='https://api.github.com/repos/'+REPO+'/releases?per_page=30'
 TAG=re.compile(r'freefall-windows-(\d+)\.(\d+)\.(\d+)$')

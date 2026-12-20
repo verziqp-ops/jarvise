@@ -11,6 +11,7 @@ def to_grid(point,size):
 
 def label_name(value):
     if not isinstance(value,str) or not value.strip() or not value.isprintable() or len(value)>96:return None
+    if value.strip().casefold() in ('visible name','visible target','target name','<target>','<label>'):return None
     return value.strip()
 
 def response_object(raw):

@@ -11,6 +11,8 @@ def route(text,active=False,pending=False):
     raw=text.strip()
     normalized=' '.join(raw.lower().strip(' .,!?').split())
     if is_stop(raw):return 'stop',''
+    if normalized in ('пауза','призупини','на паузу','приостанови','pause'):return 'pause',''
+    if normalized in ('продовжуй','продовжи','продолжай','возобнови','resume'):return 'resume',''
     if normalized in APPROVE:return ('approve' if pending else 'no_pending'),''
     if normalized in STATUS:return 'status',''
     if normalized in ('попереднє завдання','що було минулого разу','що було попереднім завданням','прошлая задача','предыдущая задача','last task'):return 'recall',''

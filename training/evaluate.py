@@ -11,11 +11,11 @@ import time
 import urllib.request
 from pathlib import Path
 
-def run(root,port):
+def run(root,port,split="eval"):
     if not 1024<=port<=65535:raise ValueError('invalid loopback port')
     token=os.environ.get('JARVIS_LOCAL_TOKEN','')
     http=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    rows=json.loads((root/'eval-metrics.json').read_text('utf8'))
+    rows=json.loads((root/(split+'-metrics.json')).read_text('utf8'))
     valid=correct=0
     elapsed=[]
     for row in rows:
@@ -42,7 +42,7 @@ def run(root,port):
                     correct+=l<=x<=r and t<=y<=b and d['target'].casefold()==expected['target'].casefold()
         except (ValueError,KeyError,TypeError,OSError):pass
         finally:elapsed.append(time.monotonic()-start)
-    print(json.dumps({'cases':len(rows),'valid_format':valid,'correct':correct,'median_seconds':statistics.median(elapsed) if elapsed else None},indent=2))
+    print(json.dumps({'cases':len(rows),'valid_format':valid,'correct':correct,'p95_seconds':sorted(elapsed)[int(.95*(len(elapsed)-1))] if elapsed else None,'median_seconds':statistics.median(elapsed) if elapsed else None},indent=2))
 def normalize(text):
     return re.findall(r"\w+",text.casefold())
 def distance(a,b):
@@ -64,13 +64,14 @@ def speech_score(path):
         errors+=distance(ref,normalize(row['recognized']))
         words+=len(ref)
         if isinstance(row.get('seconds'),(int,float)):durations.append(row['seconds'])
-    print(json.dumps({'cases':len(rows),'WER':errors/words if words else None,'median_seconds':statistics.median(durations) if durations else None},indent=2))
+    print(json.dumps({'cases':len(rows),'WER':errors/words if words else None,'p95_seconds':sorted(durations)[int(.95*(len(durations)-1))] if durations else None,'median_seconds':statistics.median(durations) if durations else None},indent=2))
 if __name__=='__main__':
     p=argparse.ArgumentParser()
+    p.add_argument('--split',choices=['eval','test'],default='eval')
     p.add_argument('--data',type=Path)
     p.add_argument('--port',type=int,default=8080)
     p.add_argument('--speech-results',type=Path)
     args=p.parse_args()
     if args.speech_results:speech_score(args.speech_results)
-    elif args.data:run(args.data,args.port)
+    elif args.data:run(args.data,args.port,args.split)
     else:p.error('specify --data or --speech-results')

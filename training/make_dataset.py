@@ -43,7 +43,7 @@ def generate(out):
     (out/'images').mkdir(exist_ok=True)
     font=ImageFont.truetype('DejaVuSans.ttf',22) if Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf').is_file() else ImageFont.load_default(size=22)
     names=[case[0] for case in CASES]
-    for split,seed,repeats in [('train',4201,12),('eval',9209,4)]:
+    for split,seed,repeats in [('train',4201,12),('eval',9209,4),('test',11341,3)]:
         rng=random.Random(seed)
         entries=[]
         metadata=[]
@@ -54,6 +54,8 @@ def generate(out):
             metadata.append({'image':rel,'goal':goal,'expected':answer,'rect':box,'size':list(im.size)})
         for target,train,holdout in CASES:
             phrases=train if split=='train' else holdout
+            if split=='test':
+                phrases=[f'Could you select {target} for me?',f'Знайди на панелі {target}',f'Мне нужен элемент {target}']
             for i in range(repeats):
                 labels=[target]+rng.sample([n for n in names if n!=target],5)
                 rng.shuffle(labels)
@@ -64,10 +66,12 @@ def generate(out):
         for i in range(repeats):
             im,_=layout(rng,rng.sample(names,5),font)
             goal=('не натискай нічого' if split=='train' else 'поки не чіпай екран')
+            if split=='test':goal='Leave all buttons alone'
             add(goal,{'action':'say','text':'Не виконую дій.'},im)
             im,_=layout(rng,rng.sample(names,5),font)
             goal=('відкрий невидиму програму Calculator' if split=='train' else 'зайди в калькулятор, його тут нема')
-            add(goal,{'action':'say','text':'Не бачу калькулятора. Покажи потрібне вікно.'},im)
+            if split=='test':goal='Click Clock if visible, otherwise ask'
+            add(goal,{'action':'say','text':'Покажи потрібне вікно.'},im)
         (out/(split+'.json')).write_text(json.dumps(entries,ensure_ascii=False,indent=2),encoding='utf8')
         (out/(split+'-metrics.json')).write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding='utf8')
         print(split,len(entries))
