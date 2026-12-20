@@ -38,10 +38,11 @@ def fetch(name):
             if n==3: raise
             time.sleep(4)
 
+subprocess.run(["cargo","build","--manifest-path","original/clients/Cargo.toml","--locked","-p","freefall-windows","--bin","freefall-windows","--release","--target-dir","rust-out"],check=True)
 Path("deps").mkdir(exist_ok=True)
 with ThreadPoolExecutor(3) as pool:
     list(pool.map(fetch,assets))
-subprocess.run([sys.executable,"-m","PyInstaller","--noconfirm","--windowed","--onedir","--noupx","--name","FreefallUI","--collect-all","_sounddevice_data","--hidden-import","_cffi_backend","entry.py"],check=True)
+subprocess.run([sys.executable,"-m","PyInstaller","--noconfirm","--windowed","--onedir","--noupx","--name","FreefallUI","--collect-all","_sounddevice_data","--hidden-import","_cffi_backend","--collect-data","freefall","--hidden-import","freefall.providers.openai_compatible","entry.py"],check=True)
 out = Path("dist/FreefallUI")
 with zipfile.ZipFile("payload.zip","w",compression=zipfile.ZIP_DEFLATED,compresslevel=3) as payload:
     for path in out.rglob('*'):
@@ -55,5 +56,6 @@ with zipfile.ZipFile("payload.zip","w",compression=zipfile.ZIP_DEFLATED,compress
         assert folder+'/'+binary in payload.namelist()
     payload.write('deps/small.bin','speech/small.bin',compress_type=zipfile.ZIP_STORED)
     payload.write('freefall/LICENSE','LICENSE-Freefall.txt')
+    payload.write('rust-out/release/freefall-windows.exe','freefall-windows.exe')
     payload.write('NOTICE.md')
 subprocess.run(["go","build","-trimpath","-ldflags=-s -w -H windowsgui","-o","dist/Freefall.exe","launcher.go"],check=True)

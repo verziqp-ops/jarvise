@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, QPointF, QRectF, QTimer
+from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QPropertyAnimation, QEasingCurve, QPoint
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QFont
 from PySide6.QtWidgets import QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QComboBox, QStackedWidget, QScrollArea
 import math
@@ -81,10 +81,22 @@ class Pointer(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setFixedSize(95,57)
+        self.slide=QPropertyAnimation(self,b'pos',self)
+        self.slide.setEasingCurve(QEasingCurve.InOutCubic)
+        self.goal=None
     def place(self,pos):
         scale=self.screen().devicePixelRatio()
-        self.move(round(pos[0]/scale)-3,round(pos[1]/scale)-3)
+        dest=QPoint(round(pos[0]/scale)-3,round(pos[1]/scale)-3)
+        if self.goal==dest and self.isVisible():return
+        self.slide.stop()
+        if self.goal is None:
+            self.move(self.screen().availableGeometry().center())
+        self.goal=dest
+        self.slide.setStartValue(self.pos())
+        self.slide.setEndValue(dest)
+        self.slide.setDuration(min(520,130+int((dest-self.pos()).manhattanLength()*.24)))
         self.show()
+        self.slide.start()
     def paintEvent(self,e):
         p=QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -176,6 +188,9 @@ class Panel(QWidget):
         self.home.addStretch()
         self.hint=label('info')
         self.home.addWidget(self.hint)
+        self.engine=QComboBox()
+        self.engine.addItems(['Freefall','Guide','Dry run','Background'])
+        self.home.addWidget(self.engine)
         self.line=QLineEdit()
         self.line.setMaxLength(1200)
         self.send=button('↑','send')

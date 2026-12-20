@@ -13,6 +13,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          submodules: true
+      - name: Load pinned Freefall core
+        shell: pwsh
+        run: |
+          Copy-Item original/src/freefall/* freefall -Recurse -Force
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -25,7 +30,7 @@ jobs:
       - name: Check voice routing and two-window isolation
         id: tests
         continue-on-error: true
-        run: python -m unittest -v test_desktop
+        run: python -m unittest -v test_desktop test_session
       - name: Package offline voice and CPU engines
         run: python build.py
       - name: Verify single EXE on a separate E drive
@@ -74,9 +79,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag=freefall-windows-0.1.0
+          tag=freefall-windows-0.2.0
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
           sha256sum Freefall.exe > SHA256.txt
           gh release create "$tag" Freefall.exe SHA256.txt --target "$GITHUB_SHA" --prerelease \
-            --title "Freefall Desktop 0.1.0 · Windows x64" \
+            --title "Freefall Desktop 0.2.0 · Windows x64" \
             --notes 'Збережи Freefall.exe на E: та запусти. F8 вмикає мікрофон, Esc зупиняє дію. Для запитань і роботи з екраном завантаж Qwen3-VL у налаштуваннях. Тестова непідписана збірка.'

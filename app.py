@@ -9,8 +9,10 @@ from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import Signal, QTimer, Qt
 from PIL import ImageGrab, ImageChops, ImageStat
 import brain
+import native_client
 import control
 import background
+from session import Agent
 from view import Panel, Pointer
 from freefall.audio.vad import EnergyVAD, rms_dbfs
 from freefall.act.events import OSEvent
@@ -27,7 +29,7 @@ class Freefall(Panel):
         self.cursor=Pointer()
         self.stream=self.bound=self.pending=None
         self.history=[]
-        self.steps=[]
+        self.agent=None
         self.shot=None
         self.busy=self.downloading=False
         self.audio=queue.Queue(maxsize=60)
@@ -94,6 +96,8 @@ class Freefall(Panel):
     def translate(self):
         t=self.t
         self.set_status()
+        for i,title in enumerate([t('Асистент','Ассистент'),t('Підказки','Подсказки'),t('Пробний запуск','Пробный запуск'),t('Фонові дії','Фоновые действия')]):
+            self.engine.setItemText(i,title if not i else 'Freefall  ·  '+title)
         self.head.setText(t('Чим допомогти?','Чем помочь?'))
         self.head.show()
         self.edit.hide()
@@ -165,7 +169,7 @@ class Freefall(Panel):
         threading.Thread(target=task,daemon=True).start()
 
     def refresh_targets(self):
-        if self.busy:self.abort()
+        if self.busy or self.agent:self.abort()
         self.bound=None
         self.clear_pending()
         self.target.clear()
@@ -198,6 +202,9 @@ class Freefall(Panel):
         self.cursor.hide()
 
     def abort(self):
+        if self.agent:
+            self.agent.stop()
+            self.agent=None
         self.cancel.set()
         self.shot=None
         self.bot.stop()
@@ -233,6 +240,7 @@ class Freefall(Panel):
 
     def tick(self):
         if self.preview:return
+        self.poll_agent()
         import win32api
         for key,fn in ((119,self.listen),(27,self.abort)):
             if win32api.GetAsyncKeyState(key)&0x8000:
@@ -241,13 +249,13 @@ class Freefall(Panel):
                     fn()
             else: self.hotkeys.discard(key)
         if self.pending and time.monotonic()>self.pending[0]:
-            self.clear_pending()
+            self.abort()
         if not self.busy and self.bot.proc and time.monotonic()-self.idle_at>180:
             self.bot.stop()
         if self.bound and self.cursor.isVisible():
             try: self.cursor.place(self.bound.global_pos())
             except Exception:
-                self.clear_pending()
+                self.fault()
         if self.stream and not self.busy:
             while not self.audio.empty():
                 pcm=self.audio.get_nowait()
@@ -301,6 +309,7 @@ class Freefall(Panel):
             self.fault()
 
     def fault(self):
+        if self.agent:self.abort()
         self.shot=None
         self.clear_pending()
         self.say(self.t('Дію зупинено. Перевір вікно, модель або повтори команду точніше.','Действие остановлено. Проверь окно, модель или повтори команду точнее.'))
@@ -320,14 +329,19 @@ class Freefall(Panel):
         if self.pending and words in ('підтверджую','подтверждаю','підтвердити','подтвердить'):
             self.confirm()
             return
+        if self.agent:
+            self.say(self.t('Підтвердь крок або скажи «стоп».','Подтверди шаг или скажи «стоп».'))
+            return
         self.clear_pending()
         self.query.setText(text)
         self.query.show()
         self.tab(0)
         try:
+            if self.engine.currentIndex():
+                self.original(text)
+                return
             actions=control.parse(text)
             if not actions or actions[0][0] in ('point','locate','screen','task'):
-                self.steps=[]
                 self.think(text,actions[0][0] if actions else 'answer')
                 return
             if self.secondary and any(k in ('open','file','web','video','keys') for k,v in actions):
@@ -376,6 +390,26 @@ class Freefall(Panel):
             return self.bound.image()
         return ImageGrab.grab()
 
+    def original(self,text):
+        from PySide6.QtWidgets import QMessageBox
+        mode=['','guide','dry-run','background'][self.engine.currentIndex()]
+        if not brain.ready() or ((self.secondary or mode=='background') and not self.bound):
+            self.tab(1)
+            self.modelnote.setText(self.t('Потрібна Qwen. Для фону вибери додатковий курсор і вікно.','Нужна Qwen. Для фона выбери второй курсор и окно.'))
+            return
+        target=native_client.executable(self.bound) if self.secondary else None
+        scope=self.t('Увесь екран','Весь экран') if not target else self.t('Вікна верхнього екземпляра ','Окна верхнего экземпляра ')+target
+        notice=self.t('Локальний аналіз зображення і тексту вікон. ','Локальный анализ изображения и текста окон. ')
+        if mode=='background':
+            notice+=self.t('Дозволити дії без покрокового підтвердження? Закрий інші екземпляри цієї програми.','Разрешить действия без пошагового подтверждения? Закрой другие экземпляры этой программы.')
+        else:notice+=self.t('Без введення. Почати?','Без ввода. Начать?')
+        if self.stream:self.abort()
+        if QMessageBox.question(self,'Freefall · '+mode,scope+'\n'+notice+'\n\n'+text,
+                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        lang=self.lang()
+        self.say('Freefall · '+mode+'   /   Esc')
+        self.work('native',lambda token:native_client.run(self.bot,mode,text,lang,target,token))
+
     def think(self,text,kind):
         if not brain.ready():
             self.tab(1)
@@ -384,14 +418,18 @@ class Freefall(Panel):
         if kind!='answer' and self.secondary and not self.bound:
             self.tab(1)
             return
+        if kind=='task':
+            self.busy=True
+            self.say(self.t('Планую перший крок…','Планирую первый шаг…'))
+            self.set_status('FREEFALL   /   QWEN3-VL')
+            self.agent=Agent(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab).start()
+            return
         self.shot=self.capture() if kind!='answer' else None
         image=background.jpeg(self.shot.copy()) if self.shot else None
         self.say(self.t('Аналізую…','Анализирую…'))
         lang=self.lang()
         history=self.history.copy() if not image else []
-        mode='task' if kind=='task' else kind in ('locate','point')
-        if kind=='task' and self.steps:
-            text+='\nPrevious approved steps: '+str(self.steps)+'. Inspect the new screenshot. Do not repeat unchanged steps.'
+        mode=kind in ('locate','point')
         self.work(kind,lambda token:self.bot.ask(text,lang,image,mode,token,history))
 
     def verify(self,pos):
@@ -402,19 +440,31 @@ class Freefall(Panel):
         if max(ImageStat.Stat(ImageChops.difference(self.shot.crop(box),new.crop(box))).mean)>12:
             raise ValueError('changed')
 
-    def mark(self,result,kind):
-        op='click'
-        if kind=='task':
-            op,p=control.task_step(result,*self.shot.size)
-            if op=='done':
-                self.shot=None
-                self.say(p)
-                return
-            if len(self.steps)>=5 or (op=='click' and (op,p) in self.steps):
-                self.shot=None
-                self.say(self.t('Зупинився перед повтором або лімітом у 5 дій.','Остановился перед повтором или лимитом в 5 действий.'))
-                return
+    def poll_agent(self):
+        if not self.agent:return
+        try: kind,result=self.agent.outbox.get_nowait()
+        except queue.Empty:return
+        self.busy=False
+        self.set_status()
+        self.idle_at=time.monotonic()
+        if kind=='step':
+            try:self.mark(result,'task')
+            except Exception:self.fault()
+            return
+        self.agent=None
+        self.clear_pending()
+        self.shot=None
+        if kind=='error':self.fault()
+        elif result.status=='done' and result.verified_p and result.verified_p>=.5:
+            self.say(self.t('Перевірено на екрані. ','Проверено на экране. ')+result.summary)
         else:
+            self.say(self.t('Не вдалося підтвердити результат. ','Не удалось подтвердить результат. ')+str(result.status))
+
+    def mark(self,result,kind):
+        if kind=='task':
+            op,p,self.shot=result
+        else:
+            op='click'
             p=control.location(result,*self.shot.size)
         self.verify(p)
         if self.bound:
@@ -447,15 +497,10 @@ class Freefall(Panel):
             else:self.desktop.mouse(motion,n,p,target)
             self.shot=None
             if kind=='task':
-                self.steps.append((op,p))
                 self.busy=True
-                old=self.cancel
-                def again():
-                    if self.cancel is not old or old.is_set():return
-                    self.busy=False
-                    try:self.think(self.query.text(),'task')
-                    except Exception:self.fault()
-                QTimer.singleShot(700,again)
+                self.set_status('FREEFALL   /   QWEN3-VL')
+                self.say(self.t('Перевіряю результат…','Проверяю результат…'))
+                self.agent.inbox.put(True)
             else:self.say(self.t('Клік надіслано.','Клик отправлен.'))
         except Exception:self.fault()
 
@@ -480,6 +525,7 @@ def main():
         assert (brain.BIN/'speech/small.bin').stat().st_size>100000000
         assert (brain.BIN/'llama/llama-server.exe').exists()
         assert control.parse('відкрий Google і знайди краба')==[('web','краба')]
+        native_client.check()
         window.settings.click()
         window.language.setCurrentIndex(1)
         assert window.language.currentText()=='Русский'
