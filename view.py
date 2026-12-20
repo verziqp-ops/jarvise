@@ -194,10 +194,15 @@ class Panel(QWidget):
         self.realtime_mode=button('Realtime Live · Gemini (online)','mode')
         self.home.addWidget(self.realtime_mode)
         self.live_mode=button('LIVE','mode')
+        self.screen_mode=button('LIVE screen','mode')
         self.repeat_mode=button('Repeat','mode')
-        for b in (self.live_mode,self.repeat_mode):
+        for b in (self.live_mode,self.screen_mode,self.repeat_mode):
             b.setCheckable(True)
             self.home.addWidget(b)
+        self.partial_note=label('info')
+        self.screen_note=label('info')
+        self.home.addWidget(self.partial_note)
+        self.home.addWidget(self.screen_note)
         self.stop_live=button('СТОП · Esc')
         self.stop_live.setStyleSheet('background:#342921;color:#fff9f0;')
         self.stop_live.hide()

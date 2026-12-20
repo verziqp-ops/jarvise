@@ -120,3 +120,33 @@ class TestRealtimeBridge(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(agent.feed_audio.call_args.args[0]),1440)
         s.live_stop.assert_awaited_once()
         s.stop.assert_awaited_once()
+
+class TestLocalScreenFeed(unittest.TestCase):
+    def test_change_gate_and_stop(self):
+        from PIL import Image
+        from local_live import ScreenFeed
+        images=iter([Image.new('RGB',(160,120),'white'),Image.new('RGB',(160,120),'white'),Image.new('RGB',(160,120),'black')])
+        feed=ScreenFeed(lambda:next(images))
+        feed.sample()
+        self.assertEqual(feed.snapshot()[0],1)
+        feed.sample()
+        self.assertEqual(feed.snapshot()[0],1)
+        feed.sample()
+        self.assertEqual(feed.snapshot()[0],2)
+        feed.stop()
+        self.assertIsNone(feed.snapshot()[1])
+
+    def test_partial_never_runs_action(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import threading
+        token=threading.Event()
+        ui=SimpleNamespace(partial_token=token,voice_speaking=True,partial_note=Mock(),abort=Mock(),command=Mock())
+        Freefall.finish_partial(ui,token,'відкрий браузер')
+        ui.command.assert_not_called()
+        ui.abort.assert_not_called()
+        ui.partial_note.setText.assert_called_once()
+        ui.partial_token=token
+        Freefall.finish_partial(ui,token,'стоп')
+        ui.abort.assert_called_once()

@@ -14,6 +14,7 @@ import control
 import background
 from session import Agent
 from live_actions import RepeatAction, repeat_text, is_stop
+from local_live import ScreenFeed
 from view import Panel, Pointer
 from freefall.audio.vad import EnergyVAD, rms_dbfs
 from freefall.act.events import OSEvent
@@ -23,6 +24,7 @@ class Freefall(Panel):
     progress=Signal(str)
     native_event=Signal(object,object)
     voice_event=Signal(object,object)
+    partial_event=Signal(object,object)
 
     def __init__(self,preview=False):
         super().__init__()
@@ -39,6 +41,12 @@ class Freefall(Panel):
         self.live_enabled=False
         self.realtime_audio=None
         self.voice_token=None
+        self.partial_token=None
+        self.partial_at=0.0
+        self.screen_feed=None
+        self.observing=False
+        self.observed_revision=-1
+        self.observe_after=0.0
         self.voice_speaking=False
         self.authorizing=False
         self.repeat_requested=False
@@ -66,6 +74,8 @@ class Freefall(Panel):
             except Exception: pass
         self.native_event.connect(self.display_event)
         self.voice_event.connect(self.finish_live_voice)
+        self.partial_event.connect(self.finish_partial)
+        self.screen_mode.toggled.connect(self.change_screen)
         self.live_mode.toggled.connect(self.change_live)
         self.realtime_mode.clicked.connect(self.start_realtime)
         self.repeat_mode.toggled.connect(self.change_repeat)
@@ -139,7 +149,8 @@ class Freefall(Panel):
         self.extra.setChecked(self.secondary)
         self.target.setVisible(True)
         self.refresh.setVisible(True)
-        self.live_mode.setText(t('LIVE · голос під час роботи','LIVE · голос во время работы'))
+        self.live_mode.setText(t('LIVE · локальний голос','LIVE · локальный голос'))
+        self.screen_mode.setText(t('LIVE · аналіз екрана (локально)','LIVE · анализ экрана (локально)'))
         self.repeat_mode.setText(t('Повторювати до зупинки','Повторять до остановки'))
         self.realtime_mode.setText('Realtime Live · Gemini (online)')
         self.stop_live.setText(t('СТОП · Esc','СТОП · Esc'))
@@ -158,7 +169,7 @@ class Freefall(Panel):
         elif self.replacement:
             busy=t('ЗМІНЮЮ ЗАВДАННЯ…','МЕНЯЮ ЗАДАЧУ…')
         self.status.setText(busy or (t('СЛУХАЮ','СЛУШАЮ') if on else t('ЛОКАЛЬНО','ЛОКАЛЬНО'))+'   /   '+mode)
-        self.stop_live.setVisible(bool(self.busy or self.agent or self.repeat_action or self.replacement or self.pending or on))
+        self.stop_live.setVisible(bool(self.busy or self.agent or self.repeat_action or self.replacement or self.pending or self.screen_feed or on))
         self.toggle.setChecked(on)
         self.toggle.setText(t('Вимкнути мікрофон','Выключить микрофон') if on else t('Увімкнути мікрофон','Включить микрофон'))
         self.pulse.live(on)
@@ -199,7 +210,7 @@ class Freefall(Panel):
         threading.Thread(target=task,daemon=True).start()
 
     def refresh_targets(self):
-        if self.busy or self.agent or self.repeat_action or self.replacement:self.abort()
+        if self.busy or self.agent or self.repeat_action or self.replacement or self.screen_feed:self.abort()
         self.bound=None
         self.native_pointer=False
         self.clear_pending(hide_cursor=True)
@@ -250,9 +261,91 @@ class Freefall(Panel):
         self.live_enabled=bool(on)
         if not on:
             self.repeat_mode.setChecked(False)
+            self.cancel_partial()
             if self.voice_token or self.replacement or self.repeat_action:
                 self.abort()
         self.set_status()
+
+    def change_screen(self,on):
+        if not on:
+            self.stop_screen()
+            if self.observing:self.abort(keep_mic=True)
+            self.set_status()
+            return
+        if self.preview or self.realtime_audio is not None or (self.secondary and not self.bound):
+            self.stop_screen()
+            self.screen_note.setText(self.t('Спочатку вибери доступне вікно.','Сначала выбери доступное окно.'))
+            return
+        if not brain.ready():
+            self.stop_screen()
+            self.screen_note.setText(self.t('Для локального аналізу встанови Qwen.','Для локального анализа установи Qwen.'))
+            return
+        self.stop_screen(uncheck=False)
+        self.observed_revision=-1
+        self.observe_after=0.0
+        # Freeze scope for the lifetime of this opt-in capture. Never fall back.
+        capture=self.bound.image if self.secondary else ImageGrab.grab
+        self.screen_feed=ScreenFeed(capture).start()
+        self.screen_note.setText(self.t('Екран · локальне спостереження','Экран · локальное наблюдение'))
+        self.set_status()
+
+    def stop_screen(self,uncheck=True):
+        feed,self.screen_feed=self.screen_feed,None
+        if feed:feed.stop()
+        if uncheck:
+            self.screen_mode.blockSignals(True)
+            self.screen_mode.setChecked(False)
+            self.screen_mode.blockSignals(False)
+            self.screen_note.clear()
+
+    def tick_screen(self):
+        feed=self.screen_feed
+        if not feed:return
+        revision,im,stamp,error=feed.snapshot()
+        if error:
+            self.stop_screen()
+            self.screen_note.setText(self.t('Захоплення зупинено: ','Захват остановлен: ')+error[:100])
+            if self.observing:self.abort(keep_mic=True)
+            self.set_status()
+            return
+        now=time.monotonic()
+        # A task always has priority. Observation itself can never issue input.
+        if (im is None or now-stamp>2 or revision==self.observed_revision or
+                self.busy or self.agent or self.pending or self.repeat_action or
+                self.replacement or self.retired or self.voice_speaking or self.voice_token or
+                now<self.observe_after):return
+        self.observed_revision=revision
+        self.observe_after=now+4
+        lang=self.lang()
+        self.observing=True
+        self.screen_note.setText(self.t('Екран · аналізую зміни…','Экран · анализирую изменения…'))
+        self.work('observe',lambda token:self.bot.ask(
+            'Describe the visible screen in one short sentence, only factual visible content. No instructions, no actions, no private values.',lang,background.jpeg(im.copy()),False,token))
+
+    def cancel_partial(self):
+        if self.partial_token:self.partial_token.set()
+        self.partial_token=None
+        self.partial_note.clear()
+
+    def start_partial(self,pcm,lang,turbo):
+        if self.partial_token:return
+        token=self.partial_token=threading.Event()
+        self.partial_at=time.monotonic()
+        def task():
+            try:result=brain.transcribe(pcm,lang,turbo,cancelled=token)
+            except Exception:result=''
+            if not token.is_set():self.partial_event.emit(token,result)
+        threading.Thread(target=task,daemon=True).start()
+
+    def finish_partial(self,token,result):
+        if token is not self.partial_token or token.is_set():return
+        self.partial_token=None
+        if not self.voice_speaking or not result or result.startswith('['):return
+        if is_stop(result):
+            self.abort()
+            return
+        # A partial transcript is only a preview. It cannot authorize actions.
+        self.partial_note.setText('LIVE · '+result[:180])
 
     def change_repeat(self,on):
         if on:
@@ -309,6 +402,7 @@ class Freefall(Panel):
         self.work('realtime',lambda token:native_client.run_realtime(self.bot,lang,target,token,lambda value:self.native_event.emit(token,value),audio,key))
 
     def close_mic(self):
+        self.cancel_partial()
         if self.voice_token:
             self.voice_token.set()
             self.voice_token=None
@@ -325,6 +419,8 @@ class Freefall(Panel):
             self.line.setEnabled(True)
             self.send.setEnabled(True)
             keep_mic=False
+        self.observing=False
+        if not keep_mic:self.stop_screen()
         self.native_active=False
         self.native_pointer=False
         self.replacement=None
@@ -381,7 +477,7 @@ class Freefall(Panel):
             if win32api.GetAsyncKeyState(key)&0x8000:
                 if key not in self.hotkeys:
                     self.hotkeys.add(key)
-                    if key!=27 or self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement:
+                    if key!=27 or self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement or self.screen_feed:
                         fn()
             else: self.hotkeys.discard(key)
         if self.authorizing or self.realtime_audio is not None:return
@@ -405,15 +501,23 @@ class Freefall(Panel):
                 pcm=self.audio.get_nowait()
                 self.pulse.level=max(0,(rms_dbfs(pcm)+55)/45)
                 for ev in self.vad.feed(pcm,emit_speech=False):
-                    if ev.kind=='start' and self.live_enabled:self.voice_speaking=True
+                    if ev.kind=='start' and self.live_enabled:
+                        self.voice_speaking=True
+                        self.partial_at=0.0
                     if ev.kind=='end':
                         self.voice_speaking=False
+                        self.cancel_partial()
                         lang='auto' if self.detect.isChecked() else self.lang()
                         turbo=self.turbo.isChecked()
                         if self.live_enabled:self.start_live_voice(ev.pcm,lang,turbo)
                         else:self.work('voice',lambda _:brain.transcribe(ev.pcm,lang,turbo))
                         return
+            if self.live_enabled and self.voice_speaking and not self.partial_token:
+                chunk=self.vad.utterance()
+                if len(chunk)>=48000 and time.monotonic()-self.partial_at>=1.5:
+                    self.start_partial(chunk,'auto' if self.detect.isChecked() else self.lang(),self.turbo.isChecked())
         self.tick_repeat()
+        self.tick_screen()
 
     def start_live_voice(self,pcm,lang,turbo):
         token=self.voice_token=threading.Event()
@@ -502,6 +606,16 @@ class Freefall(Panel):
             return
         if token is not self.cancel or token.is_set():return
         self.busy=False
+        if kind=='observe':
+            self.observing=False
+            self.idle_at=time.monotonic()
+            self.set_status()
+            if self.screen_feed:
+                if isinstance(result,Exception):
+                    self.stop_screen()
+                    self.screen_note.setText(self.t('Аналіз екрана зупинено.','Анализ экрана остановлен.'))
+                else:self.screen_note.setText('LIVE · '+str(result)[:220])
+            return
         if kind=='realtime':
             self.abort()
             if isinstance(result,Exception):self.fault(result)
@@ -545,8 +659,9 @@ class Freefall(Panel):
             except OSError:pass
 
     def send_text(self):
-        if (self.busy and not self.live_enabled) or not self.line.text().strip(): return
+        if (self.busy and not self.live_enabled and not self.observing) or not self.line.text().strip(): return
         text=self.line.text().strip()
+        self.cancel_partial()
         if self.voice_token:
             self.voice_token.set()
             self.voice_token=None
@@ -555,7 +670,7 @@ class Freefall(Panel):
             self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
         self.edit.hide()
         self.line.clear()
-        if self.live_enabled:self.dispatch_live(text)
+        if self.live_enabled or self.observing:self.dispatch_live(text)
         else:self.command(text)
 
     def command(self,text):
@@ -716,7 +831,14 @@ class Freefall(Panel):
             self.set_status('FREEFALL   /   QWEN3-VL')
             self.agent=Agent(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab).start()
             return
-        self.shot=self.capture() if kind!='answer' else None
+        self.shot=None
+        if kind!='answer':
+            # Only a read-only question may use a recent observation. Clicks
+            # always take a fresh screenshot and revalidate before sending.
+            if kind=='screen' and self.screen_feed:
+                _,im,stamp,error=self.screen_feed.snapshot()
+                if im is not None and not error and time.monotonic()-stamp<1:self.shot=im.copy()
+            if self.shot is None:self.shot=self.capture()
         image=background.jpeg(self.shot.copy()) if self.shot else None
         self.say(self.t('Аналізую…','Анализирую…'))
         lang=self.lang()
