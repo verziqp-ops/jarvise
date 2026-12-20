@@ -341,10 +341,12 @@ class Freefall(Panel):
         self.target.addItem(self.t('Вибери вікно','Выбери окно'))
         if not self.preview:
             for title,key in background.windows(): self.target.addItem(title,key)
-        index=next((i for i in range(2,self.target.count()) if self.target.itemData(i)==prior),0) if self.secondary else 0
+        # Never expand a previously private window to the whole screen
+        # merely because it closed or disappeared during refresh.
+        index=next((i for i in range(2,self.target.count()) if self.target.itemData(i)==prior),1 if prior!='desktop' else 0) if self.secondary else 0
         self.target.setCurrentIndex(index)
         self.scope_choice='window' if index else 'desktop'
-        if self.secondary and not self.preview:
+        if self.secondary and not self.preview and index!=1:
             try:self.bound=background.Bound(tuple(prior)) if index else background.ScreenCursor(self.desktop)
             except (OSError,ValueError):
                 self.target.setCurrentIndex(1)
