@@ -57,7 +57,7 @@ with zipfile.ZipFile("payload.zip","w",compression=zipfile.ZIP_DEFLATED,compress
         with zipfile.ZipFile(Path('deps')/name) as dep:
             for file in dep.namelist():
                 base=Path(file).name
-                if base==binary or base.endswith('.dll') or base.lower().startswith('license'):
+                if base==binary or (folder=='speech' and base=='whisper-server.exe') or base.endswith('.dll') or base.lower().startswith('license'):
                     payload.writestr(folder+'/'+base,dep.read(file))
         assert folder+'/'+binary in payload.namelist()
     payload.write('deps/small.bin','speech/small.bin',compress_type=zipfile.ZIP_STORED)

@@ -29,12 +29,24 @@ SHORTCUTS = {
 ALIASES = {'гугл':'google','ютуб':'youtube','ютюб':'youtube','спотіфай':'spotify',
            'спотифай':'spotify','телеграм':'telegram','діскорд':'discord','дискорд':'discord'}
 
+def normalize_voice(text):
+    """Only repair known prefixes/known site commands; never infer approvals."""
+    raw=text.strip()
+    if '?' in raw:return raw
+    # Strip conversational lead-ins, not negations or arbitrary words.
+    s=re.sub(r'^(?:(?:джарвіс|джарвис|jarvis|freefall|фріфолл?|слухай|чуєш|дивись|дивися|давай|будь ласка|можеш|можна|пожалуйста|можешь)[, ]+)+','',raw,flags=re.I)
+    match=re.fullmatch(r'(відкрий|відкрац|відкрай|відкраї|відкри|відкрій|відкрив|открой|откри|open|запусти)\s+(гугл|гугл[еа]|google|ютуб|ютюб|youtube|телеграм|telegram|discord|діскорд|спотіфай|spotify)[ .,!?]*',s,re.I)
+    # "відкрив" is past tense, not permission to act.
+    if match and match[1].lower()!='відкрив':
+        return 'відкрий '+match[2].lower().replace('гугле','гугл').replace('гугла','гугл')
+    return s or raw
+
 def action_request(text):
-    s=text.strip().lower()
+    s=normalize_voice(text).strip().lower()
     return bool(re.match(r'^(?:відкрий|запусти|знайди|пошукай|натисни|перемкни|перетягни|введи|набери|заповни|открой|найди|поищи|нажми|переключи|перетащи|заполни|open|find|search|click|drag|switch|type)\s+\S',s))
 
 def parse(text):
-    s = re.sub(r'\s+', ' ', text.strip()).strip(' .,!?').lower()
+    s = re.sub(r'\s+', ' ', normalize_voice(text)).strip(' .,!?').lower()
     s = re.sub(r'^(?:фріфол|фрифолл?|freefall|фріфолл|будь ласка|пожалуйста|можеш|можешь)[, ]+', '', s)
     if not s or re.match(r'^(?:не|ніколи|никогда|не треба|do not|don.t)\s',s):
         return []
@@ -77,7 +89,7 @@ def parse(text):
 
 def simple(s):
     name=re.sub(r'^(?:відкрий|открой|запусти|open|launch|увімкни|включи) ','',s)
-    if name in SITES or name in PROGRAMS:
+    if name!=s and (name in SITES or name in PROGRAMS):
         return 'open',name
     for names,keys in SHORTCUTS.items():
         if s in names.split('|'):

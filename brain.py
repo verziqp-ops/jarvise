@@ -13,9 +13,27 @@ import urllib.request
 import wave
 from pathlib import Path
 import acceleration
+from speech_warm import WarmSpeech, prompt as speech_prompt
 
 speech_backend='CPU'
 _speech_lock=threading.Lock()
+_warm=WarmSpeech()
+
+def speech_model(turbo):
+    return HOME/'Models'/TURBO[0][0] if turbo and ready(TURBO) else BIN/'speech'/'small.bin'
+
+def start_speech(turbo,preference):
+    session=_warm.enable()
+    def prewarm():
+        with _speech_lock:
+            if session.is_set():return
+            try:_warm.ensure(acceleration.whisper_candidates(BIN,HOME,preference),speech_model(turbo),min(6,os.cpu_count() or 2),session,session)
+            except (OSError,RuntimeError,InterruptedError):pass
+    threading.Thread(target=prewarm,daemon=True).start()
+
+def stop_speech():
+    _warm.close()
+
 
 HOME = Path(r"E:\Freefall")
 BIN = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
@@ -28,6 +46,7 @@ HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 TURBO = [('ggml-large-v3-turbo-q5_0.bin',574041195,'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2')]
 
 def transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
+    global speech_backend
     token=cancelled or threading.Event()
     # Never load two Whisper processes together. Cancelled partial decoding
     # releases the slot before the final utterance starts.
@@ -35,6 +54,15 @@ def transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
         if _speech_lock.acquire(timeout=.05):
             try:
                 if token.is_set():raise InterruptedError
+                session=_warm.session
+                if session and not session.is_set():
+                    try:
+                        _warm.ensure(acceleration.whisper_candidates(BIN,HOME,preference),speech_model(turbo),min(6,os.cpu_count() or 2),session,token)
+                        result,backend=_warm.infer(pcm,lang,token)
+                        speech_backend=backend+' · warm'
+                        return result
+                    except InterruptedError:raise
+                    except (OSError,RuntimeError,ValueError):pass
                 return _transcribe(pcm,lang,turbo,token,preference)
             finally:_speech_lock.release()
     raise InterruptedError
@@ -53,6 +81,7 @@ def _transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
             args = [str(engine/'whisper-cli.exe'), '-m', str(model), '-l', lang, '-nf',
                     '-f', name, '-otxt', '-nt', '-bs', '1', '-bo', '1', '-t', str(min(6, os.cpu_count() or 2))]
             if backend=='CPU':args+=['-ng']
+            if speech_prompt(lang):args+=['--prompt',speech_prompt(lang)]
             output=Path(name+'.txt')
             output.unlink(missing_ok=True)
             try:

@@ -133,3 +133,39 @@ class Bound:
             if current!=focus:raise ValueError('focus changed')
             self.g.PostMessage(focus,0x102,unit,1)
             if expected is None:time.sleep(.007)
+
+
+class ScreenCursor:
+    """Virtual pointer on the primary display. No system mouse movement.
+    Only the visible window at the approved point receives mouse messages.
+    """
+    def __init__(self,desktop):
+        self.desktop=desktop
+        self.g=desktop.win
+        self.pos=tuple(n//2 for n in desktop.size)
+
+    def size(self):return tuple(self.desktop.os._user32.GetSystemMetrics(i) for i in (0,1))
+    def global_pos(self):return self.pos
+    def shift(self,pos):
+        self.pos=tuple(max(0,min(n-1,i)) for i,n in zip(pos,self.size()))
+        return self.pos
+    def image(self):return ImageGrab.grab()
+    def child(self):
+        hwnd,pid=self.desktop.target(self.pos)
+        if not self.g.IsWindowVisible(hwnd) or not self.g.IsWindowEnabled(hwnd):
+            raise ValueError('target unavailable')
+        return hwnd,pid
+    def mouse(self,kind,n,expected=None):
+        target=self.child()
+        if expected is None or target!=expected:raise ValueError('screen target needs approval')
+        h,pid=target
+        x,y=self.pos if kind=='scroll' else self.g.ScreenToClient(h,self.pos)
+        packed=ct.c_long((x&65535)|((y&65535)<<16)).value
+        if kind=='scroll':
+            self.g.PostMessage(h,0x20a,ct.c_long((120*n)<<16).value,packed)
+        else:
+            for i in range(n):
+                if self.child()!=target:raise ValueError('target changed')
+                self.g.PostMessage(h,0x203 if i else 0x201,1,packed)
+                self.g.PostMessage(h,0x202,0,packed)
+    def typing(self,*_):raise ValueError('Choose a specific window for typing')

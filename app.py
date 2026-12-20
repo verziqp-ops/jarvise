@@ -42,6 +42,8 @@ class Freefall(Panel):
         self.active_task=''
         self.last_task_status=''
         self.status_at=0.0
+        self.voice_started=0.0
+        self.realtime_connected=False
         self.agent=None
         self.worker=None
         self.retired=[]
@@ -74,6 +76,7 @@ class Freefall(Panel):
         self.gpu.setCurrentIndex(int(options.get('gpu','auto')=='cpu'))
         self.bot.preference=self.gpu.currentData()
         self.secondary=options.get('secondary',False)
+        self.scope_choice='desktop'
         self.detect.setChecked(options.get('auto',False))
         self.turbo.setChecked(options.get('turbo',False) and brain.ready(brain.TURBO))
         self.device.addItem('',None)
@@ -161,14 +164,15 @@ class Freefall(Panel):
         self.mictitle.setText(t('МІКРОФОН','МИКРОФОН'))
         self.device.setItemText(0,t('Типовий пристрій Windows','По умолчанию в Windows'))
         self.modetitle.setText(t('КУРСОР','КУРСОР'))
-        self.mainmode.setText(t('Основний','Основной'))
-        self.extra.setText(t('Додатковий','Второй'))
-        self.maintip.setText(t('Вибери вікно. Фоновий курсор не забирає мишу. Деякі програми не приймають фонові кліки.','Выбери окно. Второй курсор не забирает мышь. Некоторые приложения игнорируют фоновые нажатия.') if self.secondary else t('Керує системною мишею. Для аналізу бере знімок основного монітора за запитом.','Управляет системной мышью. Для анализа делает снимок основного монитора по запросу.'))
+        self.mainmode.setText(t('Основний · миша','Основной · мышь'))
+        self.extra.setText(t('Додатковий · віртуальний','Второй · виртуальный'))
+        self.maintip.setText(t('Вибери весь основний екран або конкретне вікно. Віртуальний курсор не рухає твою мишу. Не всі програми підтримують фонові кліки.','Выбери весь основной экран или конкретное окно. Виртуальный курсор не двигает твою мышь. Не все программы поддерживают фоновые клики.') if self.secondary else t('Керує системною мишею. Для аналізу бере знімок основного монітора за запитом.','Управляет системной мышью. Для анализа делает снимок основного монитора по запросу.'))
         self.mainmode.setChecked(not self.secondary)
         self.extra.setChecked(self.secondary)
         self.target.setVisible(True)
         self.refresh.setVisible(True)
-        self.live_mode.setText(t('LIVE · слухач + планувальник','LIVE · слушатель + планировщик'))
+        self.live_mode.setText(t('LIVE · голос і завдання','LIVE · голос и задачи'))
+        self.setup_help.setText(t('1. Вибери курсор і область. 2. Увімкни мікрофон (F8). 3. Для складних завдань встанови Qwen.','1. Выбери курсор и область. 2. Включи микрофон (F8). 3. Для сложных задач установи Qwen.'))
         self.screen_mode.setText(t('LIVE · аналіз екрана (локально)','LIVE · анализ экрана (локально)'))
         self.repeat_mode.setText(t('Повторювати до зупинки','Повторять до остановки'))
         self.realtime_mode.setText('Realtime Live · Gemini (online)')
@@ -195,17 +199,31 @@ class Freefall(Panel):
         self.toggle.setChecked(on)
         self.toggle.setText(t('Вимкнути мікрофон','Выключить микрофон') if on else t('Увімкнути мікрофон','Включить микрофон'))
         self.pulse.live(on)
+        self.update_mode_status()
+
+    def update_mode_status(self):
+        t=self.t
+        if self.realtime_audio is not None:
+            live=t('Онлайн LIVE: підключено','Онлайн LIVE: подключено') if self.realtime_connected else t('Онлайн LIVE: підключення…','Онлайн LIVE: подключение…')
+        elif self.live_enabled:
+            live=t('Локальний LIVE: слухає','Локальный LIVE: слушает') if self.stream else t('Локальний LIVE: увімкни мікрофон','Локальный LIVE: включи микрофон')
+        else:live=t('Локальний LIVE: вимкнено','Локальный LIVE: выключен')
+        screen=t('Екран: спостереження','Экран: наблюдение') if self.screen_feed else t('Екран: аналіз за запитом','Экран: анализ по запросу')
+        scope=t('Увесь основний екран','Весь основной экран') if self.scope_choice=='desktop' else self.target.currentText()
+        self.mode_state.setText(live+' · '+screen+'\n'+scope)
 
     def model_state(self):
         if self.downloading: return
         ok=brain.ready()
-        self.modelnote.setText(self.t('Голос і аналіз екрана готові.','Голос и анализ экрана готовы.') if ok else self.t('Голос готовий. Для запитань і зору завантаж модель один раз.','Голос готов. Для вопросов и зрения загрузи модель один раз.'))
-        self.download.setText(self.t('Встановлено','Установлено') if ok else self.t('Завантажити  ·  2,28 ГБ','Скачать  ·  2,28 ГБ'))
+        speech=(brain.BIN/'speech'/'small.bin').is_file()
+        self.modelnote.setText(self.t('Whisper: вбудований голос готовий.','Whisper: встроенный голос готов.') if speech else self.t('Whisper: модель відсутня. Перевстанови EXE.','Whisper: модель отсутствует. Переустанови EXE.'))
+        self.modelnote.setText(self.modelnote.text()+'\n'+(self.t('Qwen: встановлено, складні завдання доступні.','Qwen: установлено, сложные задачи доступны.') if ok else self.t('Qwen: не встановлено. Потрібен для екрана і складних завдань.','Qwen: не установлен. Нужен для экрана и сложных задач.')))
+        self.download.setText(self.t('Встановлено','Установлено') if ok else self.t('Встановити Qwen · 2,28 ГБ','Установить Qwen · 2,28 ГБ'))
         self.download.setEnabled(not ok)
         self.turbo.setEnabled(True)
-        self.cuda_download.setEnabled(not brain.acceleration.cuda_ready(brain.HOME))
-        self.cuda_download.setText('Whisper CUDA · '+('✓' if brain.acceleration.cuda_ready(brain.HOME) else '+443 МБ'))
-        self.turbo.setText(('Whisper Turbo  '+('✓' if self.turbo.isChecked() else '○')) if brain.ready(brain.TURBO) else 'Whisper Turbo   ·   +574 МБ')
+        self.cuda_download.setEnabled(not brain.acceleration.cuda_ready(brain.HOME) and (self.preview or brain.acceleration.nvidia_available()))
+        self.cuda_download.setText('Whisper CUDA · '+('✓' if brain.acceleration.cuda_ready(brain.HOME) else self.t('необов’язково · NVIDIA · 443 МБ','необязательно · NVIDIA · 443 МБ')))
+        self.turbo.setText(('Whisper Turbo  '+('✓' if self.turbo.isChecked() else '○')) if brain.ready(brain.TURBO) else self.t('Whisper Turbo · необов’язково · 574 МБ','Whisper Turbo · необязательно · 574 МБ'))
 
     def download_cuda(self,*_):
         if self.preview or self.downloading:return
@@ -228,6 +246,7 @@ class Freefall(Panel):
     def scope(self):
         if self.secondary:
             if not self.bound:return ('unbound',)
+            if isinstance(self.bound,background.ScreenCursor):return ('virtual-desktop',)
             return ('window',self.bound.hwnd,self.bound.pid,self.bound.tid)
         return ('desktop',)
 
@@ -321,20 +340,35 @@ class Freefall(Panel):
         self.target.addItem(self.t('Вибери вікно','Выбери окно'))
         if not self.preview:
             for title,key in background.windows(): self.target.addItem(title,key)
-        self.target.setCurrentIndex(1 if self.secondary else 0)
+        self.target.setCurrentIndex(0)
+        self.scope_choice='desktop'
+        if self.secondary and not self.preview:
+            self.bound=background.ScreenCursor(self.desktop)
+            self.cursor.place(self.bound.global_pos())
+        self.update_mode_status()
 
     def bind(self,*_):
         data=self.target.currentData()
         self.abort()
         self.bound=None
-        self.secondary=data!='desktop'
+        self.scope_choice='desktop' if data=='desktop' else 'window'
+        if data!='desktop' and not self.secondary:
+            self.target.setCurrentIndex(0)
+            self.scope_choice='desktop'
+            self.say(self.t('Для окремого вікна спочатку вибери додатковий курсор.','Для отдельного окна сначала выбери дополнительный курсор.'))
+            self.update_mode_status()
+            return
         self.translate()
         if not self.preview:
             try:
                 self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
-            self.say(self.t('Увесь основний екран. Jarvis використовує системний курсор.','Весь основной экран. Jarvis использует системный курсор.'))
+            if self.secondary and not self.preview:
+                self.bound=background.ScreenCursor(self.desktop)
+                self.cursor.place(self.bound.global_pos())
+            self.say(self.t('Увесь екран · віртуальний курсор.','Весь экран · виртуальный курсор.') if self.secondary else self.t('Увесь екран · системна миша.','Весь экран · системная мышь.'))
+            self.update_mode_status()
             return
         if data:
             try:
@@ -467,7 +501,7 @@ class Freefall(Panel):
             self.abort()
             return
         if self.preview or self.busy or self.agent or self.pending or self.repeat_action:return
-        if not self.secondary or not self.bound:
+        if not self.secondary or not isinstance(self.bound,background.Bound):
             self.say(self.t('Realtime: вибери конкретне вікно в налаштуваннях.','Realtime: выбери конкретное окно в настройках.'))
             self.tab(1)
             return
@@ -488,6 +522,7 @@ class Freefall(Panel):
         self.abort()
         audio=queue.Queue(maxsize=60)
         self.realtime_audio=audio
+        self.realtime_connected=False
         self.native_active=True
         self.realtime_mode.setText('Realtime Live · STOP')
         self.line.setEnabled(False)
@@ -514,6 +549,7 @@ class Freefall(Panel):
             self.voice_token.set()
             self.voice_token=None
         self.voice_speaking=False
+        brain.stop_speech()
         if self.stream:
             self.stream.close()
             self.stream=None
@@ -521,6 +557,7 @@ class Freefall(Panel):
     def abort(self,*_,keep_mic=False):
         was_realtime=self.realtime_audio is not None
         self.realtime_audio=None
+        self.realtime_connected=False
         if was_realtime:
             self.realtime_mode.setText('Realtime Live · Gemini (online)')
             self.line.setEnabled(True)
@@ -578,6 +615,7 @@ class Freefall(Panel):
             self.stream=sd.RawInputStream(device=self.device.currentData(),samplerate=16000,channels=1,
                     dtype='int16',blocksize=480,callback=feed)
             self.stream.start()
+            brain.start_speech(self.turbo.isChecked(),self.gpu.currentData())
         except Exception:
             self.abort()
             self.say(self.t('Не вдалося увімкнути мікрофон. Перевір пристрій і дозвіл Windows.','Не удалось включить микрофон. Проверь устройство и разрешение Windows.'))
@@ -624,6 +662,7 @@ class Freefall(Panel):
                     if ev.kind=='end':
                         self.voice_speaking=False
                         self.cancel_partial()
+                        self.voice_started=time.monotonic()
                         lang='auto' if self.detect.isChecked() else self.lang()
                         turbo=self.turbo.isChecked()
                         if self.live_enabled or self.observing:self.start_live_voice(ev.pcm,lang,turbo)
@@ -650,6 +689,7 @@ class Freefall(Panel):
     def finish_live_voice(self,token,result):
         if token is not self.voice_token or token.is_set():return
         self.voice_token=None
+        self.voice_time.setText(self.t('Розпізнавання: ','Распознавание: ')+f'{time.monotonic()-self.voice_started:.1f} s')
         if isinstance(result,Exception) or not result or result.startswith('['):
             if self.repeat_action:
                 self.abort()
@@ -657,7 +697,7 @@ class Freefall(Panel):
             else:self.say(self.t('Не розчув. Повтори команду.','Не расслышал. Повтори команду.'))
             return
         self.edit.show()
-        self.dispatch_live(result,spoken=True)
+        self.dispatch_live(control.normalize_voice(result),spoken=True)
 
     def dispatch_live(self,text,spoken=False):
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
@@ -778,7 +818,8 @@ class Freefall(Panel):
             if kind=='voice':
                 if result and not result.startswith('['):
                     self.edit.show()
-                    self.command(result)
+                    self.voice_time.setText(self.t('Розпізнавання: ','Распознавание: ')+f'{time.monotonic()-self.voice_started:.1f} s')
+                    self.dispatch_live(control.normalize_voice(result),spoken=True)
                 else:self.say(self.t('Не розчув. Повтори, будь ласка.','Не расслышал. Повтори, пожалуйста.'))
             elif kind=='answer':
                 self.memory.record(self.memory_scope,'answer',self.query.text(),result,'answer')
@@ -861,19 +902,26 @@ class Freefall(Panel):
             actions=control.parse(text)
             # Preserve native private browser routing; general complex tasks
             # use the local planner without expanding the capture/input scope.
-            if self.secondary and self.bound and (
+            if self.secondary and isinstance(self.bound,background.Bound) and (
                     actions and actions[0][0] in ('images','web','video')):
                 self.original(text,mode='background')
                 return
             if not actions or actions[0][0] in ('point','locate','screen','task'):
                 self.think(text,actions[0][0] if actions else ('task' if control.action_request(text) else 'answer'))
                 return
-            if self.secondary and any(k in ('open','file','web','video','images','keys') for k,v in actions):
+            if self.secondary and any(k in (('keys','type') if isinstance(self.bound,background.ScreenCursor) else ('open','file','web','video','images','keys')) for k,v in actions):
                 self.say(self.t('Для запуску інших програм або системних клавіш вибери Увесь екран.','Для запуска других программ или системных клавиш выбери Весь экран.'))
                 return
             if self.secondary and not self.bound and any(k!='volume' for k,v in actions):
                 self.tab(1)
                 self.maintip.setText(self.t('Спочатку вибери вікно для другого курсора.','Сначала выбери окно для второго курсора.'))
+                return
+            if isinstance(self.bound,background.ScreenCursor) and any(k in ('click','scroll') for k,v in actions):
+                if len(actions)!=1 or (actions[0][0]=='click' and actions[0][1]!=1):
+                    self.say(self.t('Для кількох дій вибери конкретне вікно або сформулюй завдання.','Для нескольких действий выбери конкретное окно или сформулируй задачу.'))
+                    return
+                k,v=actions[0]
+                self.mark(('click' if k=='click' else ('up' if v>0 else 'down'),self.bound.pos,self.capture()),'virtual')
                 return
             for kind,value in actions:
                 self.execute(kind,value)
@@ -886,7 +934,8 @@ class Freefall(Panel):
         if self.engine.currentIndex():
             self.say(self.t('Для повтору вибери Асистент.','Для повтора выбери Ассистент.'))
             return
-        if self.secondary and not self.bound:
+        if self.secondary and not isinstance(self.bound,background.Bound):
+            self.say(self.t('Для повтору вибери конкретне вікно.','Для повтора выбери конкретное окно.'))
             self.tab(1)
             return
         actions=control.parse(repeat_text(text))
@@ -942,7 +991,7 @@ class Freefall(Panel):
     def original(self,text,mode=None):
         from PySide6.QtWidgets import QMessageBox
         mode=mode or ['','guide','dry-run','background'][self.engine.currentIndex()]
-        if not brain.ready() or ((self.secondary or mode=='background') and not self.bound):
+        if not brain.ready() or ((self.secondary or mode=='background') and not isinstance(self.bound,background.Bound)):
             self.tab(1)
             self.modelnote.setText(self.t('Потрібна Qwen. Для фону вибери додатковий курсор і вікно.','Нужна Qwen. Для фона выбери второй курсор и окно.'))
             return
@@ -968,6 +1017,9 @@ class Freefall(Panel):
 
     def display_event(self,token,value):
         if self.native_active and token is self.cancel and not token.is_set():
+            if isinstance(value,str) and value.startswith('REALTIME · '):
+                self.realtime_connected=True
+                self.update_mode_status()
             if isinstance(value,tuple):
                 self.native_pointer=True
                 self.cursor.place(value)
@@ -986,7 +1038,7 @@ class Freefall(Panel):
             self.say(self.t('Планую перший крок…','Планирую первый шаг…'))
             self.set_status('FREEFALL   /   QWEN3-VL')
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab,
-                focus=self.bound.focused_edit if self.secondary else None,
+                focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else None,
                 memory=self.memory.prompt(self.scope())).start()
             return
         self.shot=None
@@ -1055,7 +1107,7 @@ class Freefall(Panel):
 
     def mark(self,result,kind):
         self.pending_text=None
-        if kind in ('task','repeat'):
+        if kind in ('task','repeat','virtual'):
             op,p,self.shot=result[:3]
             if op=='type':
                 if kind!='task' or not self.bound or len(result)!=4:raise ValueError('unsupported typing scope')

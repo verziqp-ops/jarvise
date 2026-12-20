@@ -81,7 +81,7 @@ def install_cuda(home,progress,cancel):
             for item in z.infolist():
                 if cancel.is_set():raise InterruptedError
                 name=Path(item.filename.replace('\\','/')).name
-                if item.is_dir() or not (name.lower().endswith('.dll') or name=='whisper-cli.exe' or name.lower().startswith('license')):continue
+                if item.is_dir() or not (name.lower().endswith('.dll') or name in ('whisper-cli.exe','whisper-server.exe') or name.lower().startswith('license')):continue
                 if name.casefold() in names:raise ValueError('duplicate CUDA file')
                 names.add(name.casefold())
                 with z.open(item) as src,(folder/name).open('wb') as dst:shutil.copyfileobj(src,dst)

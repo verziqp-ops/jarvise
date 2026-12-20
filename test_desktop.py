@@ -119,3 +119,36 @@ class TestAcceleration(unittest.TestCase):
             (folder/'verified.txt').write_text(CUDA_SHA,'ascii')
             self.assertEqual([x[0] for x in whisper_candidates(root,root,'auto',lambda:True)],['CUDA','CPU'])
             self.assertEqual([x[0] for x in whisper_candidates(root,root,'cpu',lambda:True)],['CPU'])
+
+
+class TestVoiceCorrection(unittest.TestCase):
+    def test_known_voice_errors(self):
+        for s in ('відкрац гугл','відкрай гугл','чуєш, відкрий гугл','давай відкрий Google'):
+            self.assertEqual(control.parse(s),[('open','google')],s)
+        for s in ('не відкрий гугл','гугл','відкрив гугл','чи відкрив гугл?'):
+            self.assertEqual(control.parse(s),[],s)
+    def test_warm_payload(self):
+        from speech_warm import multipart
+        body,content=multipart(bytes(960),'uk')
+        self.assertIn(b'RIFF',body)
+        self.assertIn(b'no_context',body)
+        self.assertIn(b'uk',body)
+        self.assertIn('multipart/form-data',content)
+    def test_virtual_scope_does_not_move_system_cursor(self):
+        from unittest.mock import Mock
+        from background import ScreenCursor
+        d=Mock()
+        d.size=(800,600)
+        d.os._user32.GetSystemMetrics.side_effect=lambda n:(800,600)[n]
+        d.target.return_value=(123,456)
+        d.win.IsWindowVisible.return_value=True
+        d.win.IsWindowEnabled.return_value=True
+        d.win.ScreenToClient.return_value=(20,30)
+        cursor=ScreenCursor(d)
+        cursor.shift((50,60))
+        self.assertEqual(cursor.global_pos(),(50,60))
+        with self.assertRaises(ValueError):cursor.mouse('click',1)
+        cursor.mouse('click',1,(123,456))
+        self.assertEqual(d.win.PostMessage.call_count,2)
+        d.move.assert_not_called()
+        with self.assertRaises(ValueError):cursor.mouse('click',1,(999,456))
