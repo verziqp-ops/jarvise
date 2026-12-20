@@ -349,6 +349,7 @@ class TestIndependentWindowInput(unittest.TestCase):
         previous=(w.GetCursorPos(),w.GetForegroundWindow())
         bound.mouse('click',1,edit)
         w.PumpWaitingMessages()
+        self.assertEqual(previous,(w.GetCursorPos(),w.GetForegroundWindow()))
         self.assertEqual(bound.focused_edit()[0],edit)
         bound.typing('Привіт\nСвіт',threading.Event(),edit)
         w.PumpWaitingMessages()

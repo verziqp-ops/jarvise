@@ -107,6 +107,10 @@ class Bound:
         pos=ct.c_long((x&65535)|((y&65535)<<16)).value
         if kind=='scroll':
             self.g.PostMessage(h,0x20a,ct.c_long((120*n)<<16).value,pos)
+        elif kind=='click' and self.select_edit(h,pos,n):
+            # Standard Edit handles WM_LBUTTONDOWN by changing foreground
+            # focus. The approved field can be selected without that message.
+            return
         elif kind in ('click','right'):
             if kind=='right' and n!=1:raise ValueError('right click count')
             self.edit_anchor=None
@@ -114,12 +118,40 @@ class Bound:
                 self.check(h)
                 self.g.PostMessage(h,0x204 if kind=='right' else (0x203 if i else 0x201),2 if kind=='right' else 1,pos)
                 self.g.PostMessage(h,0x205 if kind=='right' else 0x202,0,pos)
-            if kind=='click':
-                try:
-                    self.edit_details(h)
-                    self.edit_anchor=(h,self.process.GetWindowThreadProcessId(h))
-                except (OSError,ValueError):pass
         else:raise ValueError('unsupported mouse action')
+
+    def edit_message(self,focus,msg,wparam=0,lparam=0):
+        self.edit_details(focus)
+        # Only system-defined ordinary Edit messages; never arbitrary pointer
+        # messages or global input. Bound synchronous wait.
+        if msg not in (0x000E,0x00D7,0x00B1,0x00C2):raise ValueError('unsupported edit message')
+        send=self.u.SendMessageTimeoutW
+        send.argtypes=[wt.HWND,wt.UINT,ct.c_size_t,ct.c_ssize_t,wt.UINT,wt.UINT,ct.POINTER(ct.c_size_t)]
+        send.restype=ct.c_ssize_t
+        result=ct.c_size_t()
+        if not send(focus,msg,wparam,lparam,0x2,350,ct.byref(result)):
+            raise ValueError('edit message timed out')
+        return result.value
+
+    def select_edit(self,focus,packed,n):
+        try:
+            self.edit_details(focus)
+        except (OSError,ValueError):
+            self.edit_anchor=None
+            return False
+        self.edit_anchor=None
+        if n!=1:raise ValueError('double-click selection in background text is unsupported')
+        if self.g.GetClassName(focus).lower()=='edit':
+            # The system Edit returns a 16-bit character index. For very
+            # large documents keep the existing selection instead of guessing.
+            if self.edit_message(focus,0x000E)<=65535:
+                pos=self.edit_message(focus,0x00D7,0,packed)
+                if pos&0xffffffff!=0xffffffff:
+                    index=pos&0xffff
+                    self.edit_message(focus,0x00B1,index,index)
+        # RichEdit uses different coordinate semantics; keep its caret.
+        self.edit_anchor=(focus,self.process.GetWindowThreadProcessId(focus))
+        return True
 
     def drag_path(self,start,end):
         return [tuple(round(a+(b-a)*i/12) for a,b in zip(start,end)) for i in range(13)]
@@ -188,6 +220,13 @@ class Bound:
         from context_memory import SENSITIVE
         if not text_ok(text,True) or SENSITIVE.search(text):raise ValueError('unsupported or sensitive text')
         if '\n' in text and not self.edit_details(focus)[2]&0x4:raise ValueError('newline needs multiline editor')
+        if self.edit_anchor is not None and self.g.GetClassName(focus).lower()=='edit':
+            if cancelled.is_set() or self.focused_edit()[0]!=focus:raise InterruptedError('typing stopped')
+            # EM_REPLACESEL is a system message (< WM_USER), with a UTF-16
+            # string. It edits the selected control without focus/clipboard.
+            buffer=ct.create_unicode_buffer(text.replace('\n','\r\n'))
+            self.edit_message(focus,0x00C2,1,ct.addressof(buffer))
+            return
         for unit in memoryview(text.replace('\n','\r').encode('utf-16-le')).cast('H'):
             if cancelled.is_set():raise InterruptedError('typing stopped')
             current,_=self.focused_edit()
