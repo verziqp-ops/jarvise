@@ -150,3 +150,49 @@ class TestLocalScreenFeed(unittest.TestCase):
         ui.partial_token=token
         Freefall.finish_partial(ui,token,'стоп')
         ui.abort.assert_called_once()
+
+class TestRecovery(unittest.TestCase):
+    def test_repeat_on_same_state_and_new_state(self):
+        from recovery import Recovery
+        r=Recovery()
+        old=Image.new('RGB',(800,600),'white')
+        changed=Image.new('RGB',(800,600),'black')
+        r.record('click',(400,300),old)
+        self.assertTrue(r.repeated('click',(405,302),old))
+        self.assertFalse(r.repeated('click',(600,300),old))
+        self.assertFalse(r.repeated('click',(400,300),changed))
+        self.assertTrue(r.stale())
+        self.assertTrue(r.stale())
+        self.assertFalse(r.stale())
+
+    def test_stale_replan_requires_new_approval(self):
+        helper=TestSession()
+        self.addCleanup(helper.doCleanups)
+        a=helper.agent('{"action":"click","point":[500,500]}',
+                       '{"action":"click","point":[700,500]}',
+                       '{"action":"done","text":"OK"}','{"complete":true}')
+        name,step=a.outbox.get(timeout=15)
+        self.assertEqual(name,'step',repr(step))
+        a.inbox.put('stale_target')
+        name,step=a.outbox.get(timeout=15)
+        self.assertEqual(name,'step',repr(step))
+        self.assertEqual(step[:2],('click',(560,300)))
+        self.assertEqual(a.history,[])
+        helper.color='blue'
+        a.inbox.put(True)
+        name,result=a.outbox.get(timeout=15)
+        self.assertEqual(name,'finished',repr(result))
+        self.assertEqual(result.status,'done')
+        self.assertEqual(a.history,[('click',(560,300))])
+
+    def test_refused_action_does_not_restart(self):
+        helper=TestSession()
+        self.addCleanup(helper.doCleanups)
+        a=helper.agent('{"action":"click","point":[500,500]}')
+        name,step=a.outbox.get(timeout=15)
+        self.assertEqual(name,'step',repr(step))
+        a.inbox.put(False)
+        name,result=a.outbox.get(timeout=15)
+        self.assertEqual(name,'finished',repr(result))
+        self.assertEqual(a.history,[])
+        self.assertEqual(result.status,'stopped')

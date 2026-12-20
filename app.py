@@ -15,6 +15,7 @@ import background
 from session import Agent
 from live_actions import RepeatAction, repeat_text, is_stop
 from local_live import ScreenFeed
+from recovery import StaleTarget
 from view import Panel, Pointer
 from freefall.audio.vad import EnergyVAD, rms_dbfs
 from freefall.act.events import OSEvent
@@ -849,11 +850,20 @@ class Freefall(Panel):
 
     def verify(self,pos):
         new=self.capture()
-        if self.shot.size!=new.size:raise ValueError
+        if self.shot.size!=new.size:raise StaleTarget('screen size changed')
         x,y=pos
         box=(x-26,y-19,x+26,y+19)
         if max(ImageStat.Stat(ImageChops.difference(self.shot.crop(box),new.crop(box))).mean)>12:
-            raise ValueError('changed')
+            raise StaleTarget('target pixels changed')
+
+    def replan_agent(self):
+        if not self.agent:return
+        self.clear_pending(hide_cursor=True)
+        self.shot=None
+        self.busy=True
+        self.say(self.t('Ціль змінилась. Переплановую з нового кадру…','Цель изменилась. Перепланирую по новому кадру…'))
+        self.set_status('FREEFALL / REPLAN')
+        self.agent.inbox.put('stale_target')
 
     def poll_agent(self):
         if not self.agent:return
@@ -864,6 +874,7 @@ class Freefall(Panel):
         self.idle_at=time.monotonic()
         if kind=='step':
             try:self.mark(result,'task')
+            except StaleTarget:self.replan_agent()
             except Exception as exc:self.fault(exc)
             return
         self.agent=None
@@ -873,7 +884,8 @@ class Freefall(Panel):
         elif result.status=='done' and result.verified_p and result.verified_p>=.5:
             self.say(self.t('Перевірено на екрані. ','Проверено на экране. ')+result.summary)
         else:
-            self.say(self.t('Не вдалося підтвердити результат. ','Не удалось подтвердить результат. ')+str(result.status))
+            detail=getattr(result,'error',None) or getattr(result,'summary',None) or result.status
+            self.say(self.t('Не вдалося підтвердити результат. ','Не удалось подтвердить результат. ')+str(detail)[:300])
 
     def mark(self,result,kind):
         if kind in ('task','repeat'):
@@ -910,8 +922,20 @@ class Freefall(Panel):
         deadline,p,target,kind,op=self.pending
         self.clear_pending()
         try:
-            if time.monotonic()>deadline:raise ValueError
-            self.verify(p)
+            if time.monotonic()>deadline:raise ValueError('approval expired')
+            try:
+                self.verify(p)
+                if self.bound:
+                    self.bound.shift(p)
+                    if self.bound.child()!=target:raise StaleTarget('window child changed')
+                elif self.desktop.target(p)!=target:raise StaleTarget('window target changed')
+            except StaleTarget:
+                if kind=='task' and self.agent:
+                    self.replan_agent()
+                    return
+                raise
+            # Do not retry exceptions from mouse(): an input may already have
+            # been posted. Only the pre-input checks above permit recovery.
             motion='click' if op=='click' else 'scroll'
             n={'click':1,'down':-3,'up':3}[op]
             if self.bound:self.bound.mouse(motion,n,target)
@@ -930,7 +954,7 @@ class Freefall(Panel):
                 self.say(self.t('Перевіряю результат…','Проверяю результат…'))
                 self.agent.inbox.put(True)
             else:self.say(self.t('Клік надіслано.','Клик отправлен.'))
-        except Exception:self.fault()
+        except Exception as exc:self.fault(exc)
 
     def closeEvent(self,event):
         self.closed.set()

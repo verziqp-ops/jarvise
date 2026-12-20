@@ -3,6 +3,8 @@ import asyncio
 import json
 import queue
 import threading
+import time
+from recovery import Recovery, similar
 from freefall.brain import Brain, BrainConfig
 from freefall.clock import SessionClock
 from freefall.safety.gate import SafetyGate
@@ -38,6 +40,9 @@ class Agent(LocalDecider):
         self.history=[]
         self.checked=False
         self.failure=None
+        self.recovery=Recovery()
+        self.retry_stale=False
+        self.done_checks=0
 
     def stop(self):
         self.cancel.set()
@@ -54,31 +59,47 @@ class Agent(LocalDecider):
 
     async def stream(self,messages,*,images=(),max_tokens=320,**kwargs):
         frame=self.ring.newest()
-        prompt=self.task+'\nSteps already sent: '+str(self.history)
-        if self.history:
-            prompt+='\nCheck the new state. Do not repeat a failed step. Finish when the goal is visible.'
-        if self.checked is False and self.history:
-            prompt+='\nOnly choose actions justified by visible evidence.'
-        raw=await asyncio.to_thread(self.model_api.ask,prompt,self.lang,frame.jpeg,'task',self.cancel)
-        if self.cancel.is_set():return
-        data=json.loads(raw)
-        op=data['action']
-        if op=='done':
-            self.summary=str(data['text']).replace('\n',' ')[:400]
-            verification=self.frame()
-            verdict=await asyncio.to_thread(self.model_api.ask,self.task+'\nClaim: '+self.summary,
-                                             self.lang,verification.jpeg,'verify',self.cancel)
-            self.checked=json.loads(verdict).get('complete') is True
-            if not self.checked:
-                if self.history and isinstance(self.history[-1],str):
-                    self.kill.trigger('unverified')
-                self.history.append('completion not visible: '+self.summary)
-            yield 'done '+quote(self.summary)+'\n'
+        for _ in range(3):
+            if self.cancel.is_set():return
+            prompt=self.task+'\nSteps already sent: '+str(self.history)
+            if self.recovery.notes:
+                prompt+='\nRecovery feedback: '+'; '.join(self.recovery.notes)
+            prompt+='\nCheck visible evidence. Use a different safe action when the previous one failed.'
+            raw=await asyncio.to_thread(self.model_api.ask,prompt,self.lang,frame.jpeg,'task',self.cancel)
+            if self.cancel.is_set():return
+            try:
+                data=json.loads(raw)
+                op=data['action']
+                if op=='done':
+                    self.summary=str(data['text']).replace('\n',' ')[:400]
+                elif op in ('click','up','down'):
+                    location(raw,1001,1001)
+                    x,y=map(round,data['point'])
+                    p=location(raw,*self.original.size)
+                else:raise ValueError('unsupported action')
+            except (ValueError,KeyError,TypeError):
+                self.recovery.note('Invalid model reply. Return exactly one supported action or done in valid JSON.')
+                continue
+            if op=='done':
+                self.done_checks+=1
+                if self.done_checks>3:
+                    self.kill.trigger('completion not verified after three checks')
+                    return
+                verification=self.frame()
+                verdict=await asyncio.to_thread(self.model_api.ask,self.task+'\nClaim: '+self.summary,
+                                                 self.lang,verification.jpeg,'verify',self.cancel)
+                if self.cancel.is_set():return
+                try:self.checked=json.loads(verdict).get('complete') is True
+                except (ValueError,AttributeError):self.checked=False
+                if not self.checked:self.recovery.note('Completion not visible. Do not claim success; find another safe route.')
+                yield 'done '+quote(self.summary)+'\n'
+                return
+            if self.recovery.repeated(op,p,self.original):
+                self.recovery.note('The same action at this target on an unchanged screen was already sent. Choose a different route.')
+                continue
+            yield (f'click {x} {y}\n' if op=='click' else f'scroll {x} {y} 0 {360 if op=="down" else -360}\n')
             return
-        if op not in ('click','up','down'):raise ValueError('unsupported action')
-        location(raw,1001,1001)
-        x,y=map(round,data['point'])
-        yield (f'click {x} {y}\n' if op=='click' else f'scroll {x} {y} 0 {360 if op=="down" else -360}\n')
+        self.kill.trigger('no safe alternative after three planner attempts')
 
     async def decide(self,questions,**kwargs):
         if len(questions)==1 and questions[0].name=='step_done':
@@ -95,7 +116,7 @@ class Agent(LocalDecider):
         op='click' if cmd.verb=='click' else ('down' if a['dy']>0 else 'up')
         pos=tuple(min(n-1,round((a[k]+.5)*n/d)) for k,n,d in zip(('x','y'),self.original.size,(frame.width,frame.height)))
         step=(op,pos)
-        if len(self.history)>=8 or (op=='click' and step in self.history):
+        if len(self.history)>=self.recovery.max_actions or self.recovery.repeated(op,pos,self.original):
             self.kill.trigger('repeat or limit')
             return ExecResult(cmd,error='repeat or limit')
         self.outbox.put(('step',(op,pos,self.original)))
@@ -105,25 +126,50 @@ class Agent(LocalDecider):
                 break
             except queue.Empty:
                 await asyncio.sleep(.05)
-        if self.cancel.is_set() or not approved:
+        if self.cancel.is_set():
             self.kill.trigger('cancel')
             return ExecResult(cmd,error='cancel')
+        if approved=='stale_target':
+            self.retry_stale=self.recovery.stale()
+            self.kill.trigger('target changed before input')
+            return ExecResult(cmd,error='stale_target')
+        if approved is not True:
+            self.kill.trigger('cancel')
+            return ExecResult(cmd,error='cancel')
+        before=self.original
         self.history.append(step)
+        self.recovery.record(op,pos,before)
         sent=self.clock.now()
         await asyncio.sleep(.6)
         self.frame()
+        if similar(before.convert('RGB').resize((160,90)),self.original.convert('RGB').resize((160,90))):
+            self.recovery.note('Last input was posted but no substantial screen change was observed. Check the result, do not blindly resend it.')
         return ExecResult(cmd,posted_t=sent,injected=True)
 
     async def run(self):
-        self.frame()
-        # The Qt bridge additionally requires explicit approval for every mutation.
-        engine=Brain(provider=self,decider=self,executor=self,ring=self.ring,
-            gate=SafetyGate(self,live=True,platform='windows'),clock=self.clock,killswitch=self.kill,
-            config=BrainConfig(max_turns=10,max_seconds=600,dry_run=False,language=self.lang,
-                background=self.bound,platform='windows',coordinate_space='norm1000',
-                verify_done=True,early_done_threshold=None,replan_check=False,app_response_timeout_s=.6),
-            printer=lambda _:None)
-        return await engine.run(self.task)
+        deadline=time.monotonic()+600
+        turns=10
+        while True:
+            if self.cancel.is_set():raise InterruptedError
+            self.retry_stale=False
+            self.frame()
+            # Preserve the upstream gate and per-action approval. Only an
+            # explicit pre-input stale-target response permits a new run.
+            engine=Brain(provider=self,decider=self,executor=self,ring=self.ring,
+                gate=SafetyGate(self,live=True,platform='windows'),clock=self.clock,killswitch=self.kill,
+                config=BrainConfig(max_turns=turns,max_seconds=max(.1,deadline-time.monotonic()),dry_run=False,language=self.lang,
+                    background=self.bound,platform='windows',coordinate_space='norm1000',
+                    verify_done=True,early_done_threshold=None,replan_check=False,app_response_timeout_s=.6),
+                printer=lambda _:None)
+            result=await engine.run(self.task)
+            turns-=max(1,result.turns)
+            if (not self.retry_stale or self.cancel.is_set() or turns<=0 or
+                    time.monotonic()>=deadline or len(self.history)>=self.recovery.max_actions):
+                return result
+            self.kill=KillSwitch()
+            if self.cancel.is_set():self.kill.trigger('cancel')
+            # A new run starts only after the old one's acting lock is released.
+            self.ring=FrameRing(3)
 
     def start(self):
         def runner():
