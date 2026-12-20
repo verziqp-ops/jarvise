@@ -52,6 +52,7 @@ def action_schema(capabilities):
     choices += [obj(op,{'point':point}) for op in ('up','down')]
     choices += [obj('wait',{'ms':{'type':'integer','minimum':0,'maximum':3000}})]
     choices += [obj(op,{'text':string}) for op in ('say','done')]
+    choices.append(obj('draft',{'text':{'type':'string','minLength':1,'maxLength':3000}}))
     if capabilities[0]:choices.append(obj('type',{'text':string}))
     if capabilities[1]:choices.append(obj('drag',{'from':point,'to':point}))
     if capabilities[2]:choices.append(obj('enter',{}))

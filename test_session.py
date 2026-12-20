@@ -670,3 +670,48 @@ class TestIndependentPlanner(unittest.TestCase):
         self.assertEqual(model_line('{"action":"edit_key","key":"backspace"}',can_type=True,window_input=True),'press backspace')
         self.assertIsNone(model_line('press control+v',can_type=True,window_input=True))
         self.assertIsNone(model_line('press return',can_type=True,window_input=True))
+
+
+class TestLocalDrafts(unittest.TestCase):
+    def test_draft_schema_and_persistence(self):
+        import json
+        import drafts
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        text='Ідея:\nЗробити локальний редактор.'
+        self.assertEqual(drafts.draft_text(json.dumps({'action':'draft','text':text})),text)
+        self.assertIsNone(drafts.draft_text('{"action":"draft","text":"x","send":true}'))
+        with TemporaryDirectory() as d:
+            path=Path(d)/'ideas.json'
+            self.assertEqual(drafts.save(path,text),[text])
+            self.assertEqual(drafts.read(path),[text])
+            self.assertEqual(drafts.save(path,text),[text])
+            with self.assertRaises(ValueError):drafts.save(path,'password: abc')
+    def test_routine_no_arbitrary_mutation(self):
+        import drafts
+        from unittest.mock import Mock
+        token=Mock()
+        token.is_set.return_value=False
+        desktop=Mock()
+        target=('search',1,2,3,(4,))
+        desktop.focused_edit.return_value=(target,(10,10))
+        self.assertTrue(drafts.routine_step('type','task',target,'Calculator',None,desktop,token))
+        self.assertFalse(drafts.routine_step('click','task',target,None,None,desktop,token))
+        self.assertFalse(drafts.routine_step('type','task',target,'cmd /c test',None,desktop,token))
+        self.assertFalse(drafts.routine_step('type','repeat',target,'Calculator',None,desktop,token))
+        token.is_set.return_value=True
+        self.assertFalse(drafts.routine_step('type','task',target,'Calculator',None,desktop,token))
+    def test_model_draft_does_not_emit_input(self):
+        from planner import FullPlanner
+        class Model:
+            def visual_step(self,*args):return '{"action":"draft","text":"Нова ідея"}'
+        agent=FullPlanner(Model(),'Запиши ідею','uk',True,lambda:Image.new('RGB',(800,600),'white'),unified=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,result=agent.outbox.get(timeout=20)
+        self.assertEqual((kind,result),('draft','Нова ідея'))
+        for _ in range(3):
+            kind,result=agent.outbox.get(timeout=20)
+            self.assertNotEqual(kind,'step')
+            if kind=='finished':break
+        self.assertEqual(kind,'finished')

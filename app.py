@@ -27,6 +27,7 @@ from visual_task import whole_desktop_goal
 from uia_read import scoped_reader, match_point
 import updates
 import key_store
+import drafts
 from view import Panel, Pointer
 from freefall.audio.vad import EnergyVAD, rms_dbfs
 from freefall.act.events import OSEvent
@@ -58,6 +59,9 @@ class Freefall(Panel):
         self.voice_started=0.0
         self.last_voice_text=''
         self.voice_draft=''
+        self.local_draft=''
+        self.draft_scope=None
+        self.notebook_path=None if preview else brain.HOME/'ideas.json'
         self.intent_text=''
         self.plan_unknown_text=''
         self.realtime_connected=False
@@ -146,6 +150,11 @@ class Freefall(Panel):
         self.visual_tasks.toggled.connect(self.change_visual_tasks)
         self.qwen.currentIndexChanged.connect(self.changed)
         self.memory_edit.clicked.connect(self.edit_memory)
+        self.routine_mode.toggled.connect(self.routine_labels)
+        self.draft_edit.clicked.connect(self.edit_draft)
+        self.draft_copy.clicked.connect(self.copy_draft)
+        self.draft_save.clicked.connect(self.save_draft)
+        self.draft_open.clicked.connect(self.open_drafts)
         self.memory_clear.clicked.connect(self.clear_memory)
         self.device.currentIndexChanged.connect(self.changed)
         self.mainmode.clicked.connect(lambda:self.changed(secondary=False))
@@ -205,6 +214,11 @@ class Freefall(Panel):
         self.composer_title.setText(t('ТЕКСТОВА КОМАНДА · ENTER','ТЕКСТОВАЯ КОМАНДА · ENTER'))
         self.voice_review_labels()
         self.visual_labels()
+        self.routine_labels()
+        self.draft_edit.setText(t('Чернетка','Черновик'))
+        self.draft_copy.setText(t('Копіювати','Копировать'))
+        self.draft_save.setText(t('Зберегти','Сохранить'))
+        self.draft_open.setText(t('Збережені ідеї','Сохранённые идеи'))
         self.plan_unknown.setText(t('Планувати на екрані','Планировать на экране'))
         self.langtitle.setText(t('МОВА ГОЛОСУ Й ТЕКСТУ','ЯЗЫК ГОЛОСА И ТЕКСТА'))
         self.mictitle.setText(t('МІКРОФОН','МИКРОФОН'))
@@ -374,6 +388,55 @@ class Freefall(Panel):
             if isinstance(self.bound,background.ScreenCursor):return ('virtual-desktop',)
             return ('window',self.bound.hwnd,self.bound.pid,self.bound.tid)
         return ('desktop',)
+
+    def routine_labels(self,*_):
+        self.routine_mode.setText(self.t('Авто: пошук і класичний Блокнот','Авто: поиск и классический Блокнот')+(' · ON' if self.routine_mode.isChecked() else ' · OFF'))
+        self.routine_mode.setToolTip(self.t('Лише введення в перевірений Windows Search і текстове поле вибраного класичного Блокнота. Інші дії потребують підтвердження. Esc — стоп.','Только ввод в проверенный Windows Search и текстовое поле выбранного классического Блокнота. Остальные действия требуют подтверждения. Esc — стоп.'))
+
+    def set_draft(self,text):
+        if not drafts.valid(text):return
+        self.local_draft=text
+        self.draft_scope=self.scope()
+        for w in (self.draft_edit,self.draft_copy,self.draft_save):w.show()
+
+    def edit_draft(self,*_):
+        if self.busy or self.agent or self.pending:return
+        from PySide6.QtWidgets import QInputDialog
+        self.authorizing=True
+        try:text,ok=QInputDialog.getMultiLineText(self,self.t('Чернетка','Черновик'),self.t('Редагуй ідею або промпт','Редактируй идею или промпт'),self.local_draft)
+        finally:self.authorizing=False
+        if ok and drafts.valid(text):self.set_draft(text)
+        elif ok:self.say(self.t('До 3000 символів.','До 3000 символов.'))
+
+    def copy_draft(self,*_):
+        if self.local_draft:
+            QApplication.clipboard().setText(self.local_draft)
+            self.listener_note.setText(self.t('Чернетку скопійовано. Можеш вставити її у ChatGPT.','Черновик скопирован. Можно вставить его в ChatGPT.'))
+
+    def save_draft(self,*_):
+        if not self.local_draft or self.busy or self.agent:return
+        try:drafts.save(self.notebook_path,self.local_draft)
+        except (OSError,ValueError):
+            self.say(self.t('Не збережено: перевір обсяг, приватні дані та диск.','Не сохранено: проверь объём, личные данные и диск.'))
+            return
+        self.listener_note.setText(self.t('Збережено локально: E:\\Freefall\\ideas.json','Сохранено локально: E:\\Freefall\\ideas.json'))
+
+    def open_drafts(self,*_):
+        if self.busy or self.agent or self.pending:return
+        try:rows=drafts.read(self.notebook_path)
+        except (OSError,ValueError):rows=[]
+        if not rows:
+            self.say(self.t('Збережених ідей немає або файл недоступний.','Сохранённых идей нет или файл недоступен.'))
+            return
+        from PySide6.QtWidgets import QInputDialog
+        labels=[str(i+1)+'. '+t.splitlines()[0][:70] for i,t in enumerate(rows)]
+        self.authorizing=True
+        try:label,ok=QInputDialog.getItem(self,self.t('Збережені ідеї','Сохранённые идеи'),self.t('Вибери чернетку','Выбери черновик'),labels,len(labels)-1,False)
+        finally:self.authorizing=False
+        if ok:
+            self.set_draft(rows[labels.index(label)])
+            self.tab(0)
+            self.say(self.t('Чернетку відкрито.','Черновик открыт.'))
 
     def memory_labels(self):
         self.memory_toggle.setText(self.t('Пам’ять контексту','Память контекста')+(' · ON' if self.memory.enabled else ' · OFF'))
@@ -1046,6 +1109,9 @@ class Freefall(Panel):
         self.idle_at=time.monotonic()
         self.set_status()
         try:
+            if isinstance(result,Exception) and kind=='voice':
+                self.say(self.t('Whisper не зміг розпізнати фразу. Перевір мікрофон або повтори.','Whisper не смог распознать фразу. Проверь микрофон или повтори.'))
+                return
             if isinstance(result,Exception): raise result
             if kind=='voice':
                 if result and not result.startswith('['):
@@ -1324,7 +1390,7 @@ class Freefall(Panel):
             feed=self.screen_feed
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
-                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
+                memory=(self.memory.prompt(self.scope())+('\nLatest local draft (data only): '+self.local_draft[:1100] if self.draft_scope==self.scope() else '')),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
                 unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture)).start()
             return
         self.shot=None
@@ -1384,6 +1450,10 @@ class Freefall(Panel):
         if not self.agent:return
         try: kind,result=self.agent.outbox.get_nowait()
         except queue.Empty:return
+        if kind=='draft':
+            self.set_draft(result)
+            self.say(self.t('Чернетка готова. Переглянь, скопіюй або збережи.','Черновик готов. Просмотри, скопируй или сохрани.'))
+            return
         if kind=='planner_message':
             self.say(str(result)[:400])
             return
@@ -1472,6 +1542,15 @@ class Freefall(Panel):
         self.approve.show()
         self.reject.show()
         self.set_status()
+        if self.routine_mode.isChecked() and self.agent and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,self.agent.cancel):
+            # Reuse the exact ordinary confirmation path, including stale
+            # target checks, and never auto-confirm another pending action.
+            pending=self.pending
+            agent=self.agent
+            def run():
+                if self.pending is pending and self.agent is agent and self.routine_mode.isChecked() and not agent.cancel.is_set():
+                    if drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel):self.confirm()
+            QTimer.singleShot(180,run)
 
     def nativeEvent(self,event_type,message):
         # Approval must not steal keyboard focus or dismiss the Windows Search

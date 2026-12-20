@@ -15,6 +15,7 @@ from freefall.decide.base import Answer
 from freefall.types import Message
 from session import Agent
 from window_input import text_ok, EDIT_KEYS, edit_key_line
+from drafts import draft_text
 from grounding import named_target, label_name, unique_center, grid_point, to_grid, crop_box, checked_crop, response_object, corroborated_center
 
 def allowed_line(line, can_type=False, can_drag=False, can_enter=False,window_input=False):
@@ -180,6 +181,12 @@ class FullPlanner(Agent):
                 raw=await asyncio.to_thread(self.model_api.visual_step,self.task,self.lang,image,
                     capabilities,history,feedback,hint,self.cancel)
                 if self.cancel.is_set():return
+                draft=draft_text(raw) if self.unified else None
+                if draft is not None:
+                    self.outbox.put(('draft',draft))
+                    self.planning_seconds=time.monotonic()-started
+                    yield 'say '+quote('Чернетка готова.' if self.lang=='uk' else 'Черновик готов.')+'\n'
+                    return
                 line=model_line(raw,*capabilities)
             else:
                 self.planning_calls+=1
