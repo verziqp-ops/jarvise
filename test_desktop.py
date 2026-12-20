@@ -321,3 +321,67 @@ class TestCorroboratedTarget(unittest.TestCase):
         self.assertIsNone(corroborated_center(rows,'Save',(500,300),(800,600)))
         self.assertIsNone(corroborated_center(rows*2,'Save',(401,300),(800,600)))
         self.assertIsNone(corroborated_center([dict(rows[0],type='ControlType.Edit')],'Save',(401,300),(800,600)))
+
+
+class TestIndependentWindowInput(unittest.TestCase):
+    def test_window_local_text(self):
+        import win32gui as w,win32process as proc,win32api,win32con as c,threading
+        from background import Bound
+        inst=win32api.GetModuleHandle(None)
+        wc=w.WNDCLASS()
+        wc.lpszClassName='JarvisLocalEditTest'
+        wc.hInstance=inst
+        wc.lpfnWndProc=w.DefWindowProc
+        w.RegisterClass(wc)
+        self.addCleanup(w.UnregisterClass,wc.lpszClassName,inst)
+        def make(x):
+            parent=w.CreateWindow(wc.lpszClassName,'fixture',c.WS_POPUP|c.WS_VISIBLE,x,80,230,120,0,0,inst,None)
+            self.addCleanup(w.DestroyWindow,parent)
+            edit=w.CreateWindow('Edit','',c.WS_CHILD|c.WS_VISIBLE|c.ES_MULTILINE|c.ES_WANTRETURN,10,10,190,80,parent,0,inst,None)
+            return parent,edit
+        h,edit=make(40)
+        other,other_edit=make(350)
+        w.PumpWaitingMessages()
+        tid,pid=proc.GetWindowThreadProcessId(h)
+        bound=Bound((h,pid,tid))
+        bound.shift((40,30))
+        self.assertEqual(bound.child(),edit)
+        previous=(w.GetCursorPos(),w.GetForegroundWindow())
+        bound.mouse('click',1,edit)
+        w.PumpWaitingMessages()
+        self.assertEqual(bound.focused_edit()[0],edit)
+        bound.typing('Привіт\nСвіт',threading.Event(),edit)
+        w.PumpWaitingMessages()
+        self.assertEqual(w.GetWindowText(edit).replace('\r\n','\n'),'Привіт\nСвіт')
+        self.assertEqual(w.GetWindowText(other_edit),'')
+        self.assertEqual(previous,(w.GetCursorPos(),w.GetForegroundWindow()))
+        with self.assertRaises(ValueError):bound.typing('oops',threading.Event(),other_edit)
+        with self.assertRaises(ValueError):bound.drag_target((40,30),(220,110))
+    def test_drag_messages_stay_in_one_control(self):
+        import threading
+        from unittest.mock import Mock,patch
+        from background import Bound
+        b=Bound.__new__(Bound)
+        b.pos=(10,10)
+        b.edit_anchor=None
+        b.hwnd=1
+        b.pid=3
+        b.g=Mock()
+        b.u=Mock()
+        b.u.GetAsyncKeyState.return_value=0
+        b.process=Mock()
+        b.process.GetWindowThreadProcessId.return_value=(2,3)
+        b.g.IsWindow.return_value=True
+        b.g.ClientToScreen.side_effect=lambda h,p:p
+        b.g.ScreenToClient.side_effect=lambda h,p:p
+        b.size=Mock(return_value=(200,200))
+        b.child_at=Mock(return_value=11)
+        b.drag_target=Mock(return_value=(11,(2,3),(200,200)))
+        with patch('background.time.sleep'):
+            b.drag((10,10),(50,60),(11,(2,3),(200,200)),threading.Event())
+        msgs=[call.args[:3] for call in b.g.PostMessage.call_args_list]
+        self.assertEqual(msgs[0],(11,0x201,1))
+        self.assertEqual(msgs[-1],(11,0x202,0))
+        self.assertTrue(all(h==11 for h,_,_ in msgs))
+        self.assertEqual(b.pos,(50,60))
+        b.g.SetCursorPos.assert_not_called()

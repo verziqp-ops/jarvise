@@ -19,6 +19,7 @@ from local_live import ScreenFeed
 from recovery import StaleTarget
 from listener import route, release_idle
 from live_runtime import Goal, Warmup, cached_frame
+from window_input import text_ok
 from context_memory import ContextMemory
 from natural_intent import validate_intent
 from voice_review import new_vad, needs_review
@@ -1323,7 +1324,7 @@ class Freefall(Panel):
             feed=self.screen_feed
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
-                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary,can_enter=not self.secondary,
+                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
                 unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture)).start()
             return
         self.shot=None
@@ -1423,7 +1424,7 @@ class Freefall(Panel):
             op,p,self.shot=result[:3]
             if op in ('type','drag'):
                 if kind!='task' or len(result)!=4:raise ValueError('unsupported extra step')
-                if op=='drag' and self.secondary:raise ValueError('drag requires primary cursor')
+                if op=='drag' and self.secondary and not isinstance(self.bound,background.Bound):raise ValueError('choose a specific window')
                 self.pending_text=result[3]
         else:
             op='click'
@@ -1439,6 +1440,9 @@ class Freefall(Panel):
                 target,focus_pos=self.bound.focused_edit()
                 if p!=focus_pos:raise StaleTarget('focused field moved')
                 point=self.bound.shift(p)
+            elif op=='drag':
+                point=self.bound.shift(p)
+                target=self.bound.drag_target(p,self.pending_text)
             else:
                 point=self.bound.shift(p)
                 target=self.bound.child()
@@ -1494,6 +1498,9 @@ class Freefall(Panel):
                 if self.bound:
                     if op=='type':
                         if self.bound.focused_edit()!=(target,p):raise StaleTarget('focused field changed')
+                    elif op=='drag':
+                        self.verify(text)
+                        if self.bound.drag_target(p,text)!=target:raise StaleTarget('drag target changed')
                     else:
                         self.bound.shift(p)
                         if self.bound.child()!=target:raise StaleTarget('window child changed')
@@ -1511,7 +1518,7 @@ class Freefall(Panel):
             # Do not retry exceptions from mouse(): an input may already have
             # been posted. Only the pre-input checks above permit recovery.
             if op=='type':
-                if not self.agent or not text or not text.isprintable() or len(text)>400:
+                if not self.agent or not text_ok(text,isinstance(self.bound,background.Bound)):
                     raise ValueError('unsupported typing')
                 if self.bound:self.bound.typing(text,self.agent.cancel,expected=target)
                 else:
@@ -1522,8 +1529,10 @@ class Freefall(Panel):
                 self.desktop.submit_address(target,self.agent.cancel)
                 self.browser_typed_target=None
             elif op=='drag':
-                if self.secondary or not self.agent:raise ValueError('unsupported drag')
-                self.desktop.drag(p,text,target,self.agent.cancel)
+                if not self.agent:raise ValueError('unsupported drag')
+                if isinstance(self.bound,background.Bound):self.bound.drag(p,text,target,self.agent.cancel)
+                elif not self.secondary:self.desktop.drag(p,text,target,self.agent.cancel)
+                else:raise ValueError('choose a specific window')
             else:
                 motion='click' if op in ('click','double') else 'scroll'
                 n={'click':1,'double':2,'down':-3,'up':3}[op]

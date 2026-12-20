@@ -14,9 +14,10 @@ from freefall.act.executor import ExecResult
 from freefall.decide.base import Answer
 from freefall.types import Message
 from session import Agent
+from window_input import text_ok
 from grounding import named_target, label_name, unique_center, grid_point, to_grid, crop_box, checked_crop, response_object, corroborated_center
 
-def allowed_line(line, can_type=False, can_drag=False, can_enter=False):
+def allowed_line(line, can_type=False, can_drag=False, can_enter=False,window_input=False):
     cmd=parse_line(line.strip(),width=1001,height=1001)
     if not isinstance(cmd,Command):return None
     a=cmd.args
@@ -32,7 +33,7 @@ def allowed_line(line, can_type=False, can_drag=False, can_enter=False):
     elif cmd.verb=='drag':
         if not can_drag or (a['x1'],a['y1'])==(a['x2'],a['y2']):return None
     elif cmd.verb=='type':
-        if not can_type or not a['text'].isprintable() or not 1<=len(a['text'])<=400:return None
+        if not can_type or not text_ok(a['text'],window_input):return None
         return 'type '+quote(a['text'])
     elif cmd.verb=='wait':
         return 'wait '+str(min(3000,a['ms']))
@@ -43,7 +44,7 @@ def allowed_line(line, can_type=False, can_drag=False, can_enter=False):
         return None
     return cmd.raw
 
-def structured_line(raw,can_type=False,can_drag=False,can_enter=False):
+def structured_line(raw,can_type=False,can_drag=False,can_enter=False,window_input=False):
     """Accept one exact JSON action; never extract commands from prose."""
     try:
         d=response_object(raw)
@@ -71,22 +72,22 @@ def structured_line(raw,can_type=False,can_drag=False,can_enter=False):
             line='drag '+point(d['from'])+' '+point(d['to'])
         elif op in ('type','say','done') and set(d)=={'action','text'}:
             t=d['text']
-            if not isinstance(t,str) or not t.isprintable() or not 1<=len(t)<=400:return None
+            if not text_ok(t,op=='type' and window_input):return None
             line=op+' '+quote(t)
         elif op=='enter' and set(d)=={'action'}:line='press return'
         elif op=='wait' and set(d)=={'action','ms'} and type(d['ms']) is int and 0<=d['ms']<=3000:line='wait '+str(d['ms'])
         else:return None
-        return allowed_line(line,can_type,can_drag,can_enter)
+        return allowed_line(line,can_type,can_drag,can_enter,window_input)
     except (ValueError,TypeError,KeyError):return None
 
-def model_line(raw,can_type=False,can_drag=False,can_enter=False):
+def model_line(raw,can_type=False,can_drag=False,can_enter=False,window_input=False):
     # One complete answer may be a fenced single command or exact JSON.
     s=raw.strip()
     m=re.fullmatch(r'\x60{3}(?:json|text|plaintext)?\s*\n(.*?)\n\x60{3}',s,re.S|re.I)
     if m:s=m[1].strip()
-    if s.startswith('{'):return structured_line(s,can_type,can_drag,can_enter)
+    if s.startswith('{'):return structured_line(s,can_type,can_drag,can_enter,window_input)
     if '\n' in s:return None
-    return allowed_line(s,can_type,can_drag,can_enter)
+    return allowed_line(s,can_type,can_drag,can_enter,window_input)
 
 class FreshFrameBrain(Brain):
     async def _turn(self,turn):
@@ -100,7 +101,7 @@ class FullPlanner(Agent):
     max_turns=32
     engine_class=FreshFrameBrain
 
-    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None):
+    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None,window_input=False):
         super().__init__(model,task,language,bound,capture)
         self.focus=focus
         self.memory=memory[:1800]
@@ -110,7 +111,8 @@ class FullPlanner(Agent):
         self.target_label=''
         self.planning_seconds=None
         self.planning_calls=0
-        self.can_drag=bool(can_drag and not bound)
+        self.window_input=bool(window_input and bound)
+        self.can_drag=bool(can_drag and (not bound or self.window_input))
         self.can_enter=bool(can_enter and not bound)
         self.recovery.max_actions=24
 
@@ -139,7 +141,8 @@ class FullPlanner(Agent):
         started=time.monotonic()
         self.planning_calls=0
         feedback='; '.join(self.recovery.notes)
-        capabilities=(self.focus is not None,self.can_drag,self.can_enter)
+        if self.window_input:limit+=' A verified ordinary multiline editor in the selected window supports newline text. No global keys or form submission.'
+        capabilities=(self.focus is not None,self.can_drag,self.can_enter,self.window_input)
         hint=''
         rows=[]
         self.target_label=''
@@ -267,7 +270,7 @@ class FullPlanner(Agent):
             return ExecResult(cmd)
         if cmd.verb=='type' and self.focus and frame:
             text=cmd.args['text']
-            if not text.isprintable() or not 1<=len(text)<=400:return ExecResult(cmd,error='invalid text')
+            if not text_ok(text,self.window_input):return ExecResult(cmd,error='invalid text')
             try:_,pos=self.focus()
             except Exception:return ExecResult(cmd,error='no supported focused Edit control')
             return await self.execute_step(cmd,'type',pos,text)

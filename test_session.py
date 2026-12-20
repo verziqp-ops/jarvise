@@ -636,3 +636,26 @@ class TestFastVisualPlanning(unittest.TestCase):
         self.assertEqual(route('ні, замість цього відкрий блокнот',True),('replace','відкрий блокнот'))
         self.assertEqual(route('не це, а калькулятор',True),('replace','калькулятор'))
         self.assertEqual(route('мені не подобається',True)[0],'busy')
+
+
+class TestIndependentPlanner(unittest.TestCase):
+    def test_multiline_window_only(self):
+        from planner import model_line
+        raw='{"action":"type","text":"one\\ntwo"}'
+        self.assertIsNone(model_line(raw,can_type=True))
+        self.assertEqual(model_line(raw,can_type=True,window_input=True),'type "one\\ntwo"')
+        self.assertIsNone(model_line('{"action":"type","text":"one\\ttwo"}',can_type=True,window_input=True))
+    def test_window_drag_proposal(self):
+        from planner import FullPlanner
+        class Model:
+            async def planner_stream(self,*args):yield 'drag 200 300 700 800\n'
+        agent=FullPlanner(Model(),'Move visible item','uk',True,lambda:Image.new('RGB',(800,600),'white'),can_drag=True,window_input=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,step=agent.outbox.get(timeout=15)
+        self.assertEqual(kind,'step',repr(step))
+        self.assertEqual(step[0],'drag')
+        self.assertEqual(step[1],(160,180))
+        self.assertEqual(step[3],(560,480))
+        agent.stop()
+        agent.outbox.get(timeout=15)

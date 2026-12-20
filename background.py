@@ -5,6 +5,7 @@ import os
 import time
 from ctypes import wintypes as wt
 from PIL import ImageGrab
+from window_input import text_ok
 
 class GuiInfo(ct.Structure):
     _fields_=[('size',wt.DWORD),('flags',wt.DWORD),('active',wt.HWND),('focus',wt.HWND),
@@ -40,6 +41,7 @@ class Bound:
         self.u.ChildWindowFromPointEx.restype=wt.HWND
         self.check()
         self.pos=tuple(i//2 for i in self.size())
+        self.edit_anchor=None
 
     def check(self,h=None):
         g=self.g
@@ -77,9 +79,11 @@ class Bound:
             raise ValueError('no image')
         return im
 
-    def child(self):
+    def child_at(self,local):
         g=self.g
-        pos=self.global_pos()
+        w,h=self.size()
+        if len(local)!=2 or not (0<=local[0]<w and 0<=local[1]<h):raise ValueError('outside client')
+        pos=g.ClientToScreen(self.hwnd,tuple(local))
         h=self.hwnd
         for _ in range(16):
             pt=g.ScreenToClient(h,pos)
@@ -90,45 +94,100 @@ class Bound:
             h=sub
         return h
 
+    def child(self):return self.child_at(self.pos)
+
     def mouse(self,kind,n,expected=None):
         h=self.child()
         if expected and h!=expected:
             raise ValueError('changed')
+        if not self.g.IsWindowEnabled(h):raise ValueError('disabled target')
         x,y=self.global_pos()
         if kind!='scroll':
             x,y=self.g.ScreenToClient(h,(x,y))
         pos=ct.c_long((x&65535)|((y&65535)<<16)).value
         if kind=='scroll':
             self.g.PostMessage(h,0x20a,ct.c_long((120*n)<<16).value,pos)
-        else:
+        elif kind=='click':
+            self.edit_anchor=None
             for i in range(n):
                 self.check(h)
                 self.g.PostMessage(h,0x203 if i else 0x201,1,pos)
                 self.g.PostMessage(h,0x202,0,pos)
+            try:
+                self.edit_details(h)
+                self.edit_anchor=(h,self.process.GetWindowThreadProcessId(h))
+            except (OSError,ValueError):pass
+        else:raise ValueError('unsupported mouse action')
+
+    def drag_path(self,start,end):
+        return [tuple(round(a+(b-a)*i/12) for a,b in zip(start,end)) for i in range(13)]
+
+    def drag_target(self,start,end):
+        if start==end:raise ValueError('identical drag points')
+        child=self.child_at(start)
+        if not self.g.IsWindowEnabled(child):raise ValueError('disabled target')
+        if any(self.child_at(p)!=child for p in self.drag_path(start,end)):
+            raise ValueError('drag must remain on one client control')
+        return child,self.process.GetWindowThreadProcessId(child),self.size()
+
+    def drag(self,start,end,expected,cancelled):
+        if cancelled.is_set() or self.drag_target(start,end)!=expected:raise ValueError('drag target changed')
+        child,identity,size=expected
+        self.edit_anchor=None
+        def packet(p):
+            x,y=self.g.ScreenToClient(child,self.g.ClientToScreen(self.hwnd,p))
+            if not (-32768<=x<=32767 and -32768<=y<=32767):raise ValueError('point out of range')
+            return ct.c_long((x&65535)|((y&65535)<<16)).value
+        self.pos=start
+        last_packet=packet(start)
+        self.g.PostMessage(child,0x201,1,last_packet)
+        try:
+            for p in self.drag_path(start,end)[1:]:
+                if cancelled.is_set() or self.u.GetAsyncKeyState(27)&0x8000:raise InterruptedError('drag stopped')
+                if self.size()!=size or self.child_at(p)!=child or self.process.GetWindowThreadProcessId(child)!=identity:
+                    raise ValueError('drag target changed')
+                last_packet=packet(p)
+                self.g.PostMessage(child,0x200,1,last_packet)
+                self.pos=p
+                time.sleep(.012)
+        finally:
+            if self.g.IsWindow(child) and self.process.GetWindowThreadProcessId(child)==identity:
+                self.g.PostMessage(child,0x202,0,last_packet)
 
     def focused_edit(self):
+        if self.edit_anchor is not None:
+            focus,identity=self.edit_anchor
+            if not self.g.IsWindow(focus) or self.process.GetWindowThreadProcessId(focus)!=identity:
+                raise ValueError('edit target changed')
+            return self.edit_details(focus)[:2]
         info=GuiInfo()
         info.size=ct.sizeof(info)
         if not self.u.GetGUIThreadInfo(self.tid,ct.byref(info)) or not info.focus:
             raise ValueError('select input')
-        self.check(info.focus)
-        cls=self.g.GetClassName(info.focus).lower()
+        return self.edit_details(info.focus)[:2]
+
+    def edit_details(self,focus):
+        self.check(focus)
+        cls=self.g.GetClassName(focus).lower()
         if not (cls=='edit' or cls.startswith('richedit')):
             raise ValueError('unsupported input')
-        style=self.g.GetWindowLong(info.focus,-16)
-        if style & (0x20|0x800) or not self.g.IsWindowEnabled(info.focus):
+        style=self.g.GetWindowLong(focus,-16)
+        if style & (0x20|0x800) or not self.g.IsWindowEnabled(focus):
             raise ValueError('protected or read-only input')
-        l,t,r,b=self.g.GetWindowRect(info.focus)
+        l,t,r,b=self.g.GetWindowRect(focus)
         pos=self.g.ScreenToClient(self.hwnd,((l+r)//2,(t+b)//2))
         w,h=self.size()
         if not (0<=pos[0]<w and 0<=pos[1]<h):raise ValueError('input outside target')
-        return info.focus,pos
+        return focus,pos,style
 
     def typing(self,text,cancelled,expected=None):
         focus,_=self.focused_edit()
         if expected is not None and focus!=expected:raise ValueError('focus changed')
-        for unit in memoryview(text.encode('utf-16-le')).cast('H'):
-            if cancelled.is_set():return
+        from context_memory import SENSITIVE
+        if not text_ok(text,True) or SENSITIVE.search(text):raise ValueError('unsupported or sensitive text')
+        if '\n' in text and not self.edit_details(focus)[2]&0x4:raise ValueError('newline needs multiline editor')
+        for unit in memoryview(text.replace('\n','\r').encode('utf-16-le')).cast('H'):
+            if cancelled.is_set():raise InterruptedError('typing stopped')
             current,_=self.focused_edit()
             if current!=focus:raise ValueError('focus changed')
             self.g.PostMessage(focus,0x102,unit,1)
