@@ -7,7 +7,8 @@ import time
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 import brain
@@ -46,7 +47,7 @@ def run():
                 for j,button in enumerate(buttons):
                     button.setGeometry(8+110*((j+row+i)%4),35,106,46)
                 app.processEvents()
-                pic=panel.grab().toImage().convertToFormat(__import__('PySide6.QtGui',fromlist=['QImage']).QImage.Format.Format_RGB888)
+                pic=panel.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
                 raw=Image.frombytes('RGB',(pic.width(),pic.height()),bytes(pic.bits()),'raw','RGB',pic.bytesPerLine())
                 encoded=io.BytesIO()
                 raw.save(encoded,format='JPEG',quality=95)
@@ -57,7 +58,6 @@ def run():
                     action=json.loads(reply)
                     if action.get('action') in ('click','double'):
                         x,y=action['point']
-                        from PySide6.QtCore import QPoint
                         pos=QPoint(round(x*(panel.width()-1)/1000),round(y*(panel.height()-1)/1000))
                         widget=panel.childAt(pos)
                         if isinstance(widget,QPushButton):

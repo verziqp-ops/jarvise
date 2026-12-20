@@ -1152,7 +1152,7 @@ class Freefall(Panel):
                 except queue.Empty:break
                 self.pulse.level=max(0,(rms_dbfs(pcm)+55)/45)
                 for ev in self.vad.feed(pcm,emit_speech=False):
-                    if ev.kind=='start' and (self.live_enabled or self.screen_feed):
+                    if ev.kind=='start':
                         self.voice_speaking=True
                         self.partial_at=0.0
                     if ev.kind=='end':
@@ -1170,7 +1170,7 @@ class Freefall(Panel):
                             preference=self.gpu.currentData()
                             self.work('voice',lambda token:brain.transcribe(ev.pcm,lang,turbo,cancelled=token,preference=preference))
                         return
-            if self.live_enabled and self.voice_speaking and not self.partial_token:
+            if self.voice_speaking and not self.partial_token:
                 chunk=self.vad.utterance()
                 fast=brain.partial_worthwhile()
                 if (56000 if fast else 128000)<=len(chunk)<480000 and time.monotonic()-self.partial_at>=(2 if fast else 6):

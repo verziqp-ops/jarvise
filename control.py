@@ -295,12 +295,16 @@ class Desktop:
     def mouse(self,kind,n,pos,target):
         if self.target(pos)!=target:
             raise ValueError('changed')
+        import win32api
         self.move_visible(pos)
+        if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
         if self.target(pos)!=target:raise ValueError('changed after move')
         if kind=='scroll':
             self.os.post(OSEvent('scroll',*pos,dy=n))
         else:
             for _ in range(n):
+                if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
+                if self.target(pos)!=target:raise ValueError('changed before click')
                 self.os.post(OSEvent('mouse_down',*pos))
                 self.os.post(OSEvent('mouse_up',*pos))
                 time.sleep(.05)

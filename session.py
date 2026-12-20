@@ -150,9 +150,13 @@ class Agent(LocalDecider):
         self.history.append(step)
         self.recovery.record(op,pos,before)
         sent=self.clock.now()
-        await asyncio.sleep(.6)
-        self.frame()
-        if similar(before.convert('RGB').resize((160,90)),self.original.convert('RGB').resize((160,90))):
+        previous=before.convert('RGB').resize((160,90))
+        for delay in (.12,.24,.36):
+            await asyncio.sleep(delay)
+            self.frame()
+            if not similar(previous,self.original.convert('RGB').resize((160,90))):
+                break
+        else:
             self.recovery.note('Last input was posted but no substantial screen change was observed. Check the result, do not blindly resend it.')
         return ExecResult(cmd,posted_t=sent,injected=True)
 

@@ -98,6 +98,7 @@ class Bound:
 
     def mouse(self,kind,n,expected=None):
         h=self.child()
+        if self.u.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
         if expected and h!=expected:
             raise ValueError('changed')
         if not self.g.IsWindowEnabled(h):raise ValueError('disabled target')
@@ -117,6 +118,7 @@ class Bound:
             self.edit_anchor=None
             for i in range(n):
                 self.check(h)
+                if self.child()!=h or self.u.GetAsyncKeyState(27)&0x8000:raise InterruptedError('click stopped')
                 self.g.PostMessage(h,0x204 if kind=='right' else (0x203 if i else 0x201),2 if kind=='right' else 1,pos)
                 self.g.PostMessage(h,0x205 if kind=='right' else 0x202,0,pos)
         else:raise ValueError('unsupported mouse action')
@@ -245,6 +247,8 @@ class Bound:
             # EM_REPLACESEL is a system message (< WM_USER), with a UTF-16
             # string. It edits the selected control without focus/clipboard.
             value=text.replace('\n','\r\n')
+            if self.edit_message(focus,0x000E)+len(value.encode('utf-16-le'))//2>65534:
+                raise ValueError('document too large for verified background input')
             selection=self.edit_message(focus,0x00B0)&0xffff
             buffer=ct.create_unicode_buffer(value)
             if self.u.GetAsyncKeyState(27)&0x8000 or cancelled.is_set():raise InterruptedError('typing stopped')
