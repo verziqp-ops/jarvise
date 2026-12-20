@@ -299,6 +299,7 @@ class Panel(QWidget):
         self.prefs.addWidget(self.qwen)
         self.vision_assist=QComboBox()
         self.vision_assist.addItem('Vision · UIA + Qwen','off')
+        self.vision_assist.addItem('Vision Fusion · Auto (local)','fusion')
         self.vision_assist.addItem('Vision · OmniParser (local :8000)','omni')
         self.vision_assist.addItem('Vision · DeskForge (local :8081)','desk')
         self.prefs.addWidget(self.vision_assist)

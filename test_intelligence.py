@@ -226,3 +226,49 @@ class TestVisionAssist(unittest.TestCase):
             v=VisionAssist('omni')
             self.assertIsNone(v.candidate(im,'Search',Event()))
             self.assertEqual(v.status,'unavailable')
+
+
+class TestFusion(unittest.TestCase):
+    def test_symbols_are_distinct(self):
+        from grounding import unique_center,corroborated_center
+        from vision_backends import omni_center
+        rows=[dict(name=s,point=(20+i*20,20),type='ControlType.Button') for i,s in enumerate(('+','-','='))]
+        self.assertEqual(unique_center(rows,'='),(60,20))
+        self.assertIsNone(unique_center(rows,'×'))
+        self.assertEqual(corroborated_center(rows,'+',(20,20),(100,100)),(20,20))
+        data={'parsed_content_list':[dict(content=s,bbox=[i*.2,0,i*.2+.1,.1]) for i,s in enumerate(('+','-','='))]}
+        self.assertEqual(omni_center(data,(100,100),'='),(45,5))
+
+    def test_fusion_sequence_cache_and_fallback(self):
+        from unittest.mock import patch
+        from threading import Event
+        from PIL import Image
+        from vision_backends import VisionAssist
+        im=Image.new('RGB',(100,100))
+        token=Event()
+        calls=[]
+        def fake(stage,*args):
+            calls.append(stage)
+            if stage=='omni':return {'parsed_content_list':[dict(content='Other',bbox=[.1,.1,.2,.2])]}
+            return {'choices':[{'message':{'content':'pyautogui.click(x=0.2500, y=0.5000)'}}]}
+        v=VisionAssist('fusion')
+        with patch('vision_backends.post',side_effect=fake):
+            self.assertEqual(v.candidate(im,'Search',token),(25,50))
+            self.assertEqual(v.candidate(im,'Search',token),(25,50))
+            self.assertEqual(calls,['omni','desk'])
+            self.assertEqual(v.candidate(im,'Other',token),(15,15))
+            self.assertEqual(calls,['omni','desk'])
+            self.assertEqual(v.candidate(Image.new('RGB',(100,100),'white'),'Search',token),(25,50))
+            self.assertEqual(calls,['omni','desk','omni','desk'])
+
+    def test_missing_backend_cooldown(self):
+        from unittest.mock import patch
+        from threading import Event
+        from PIL import Image
+        from vision_backends import VisionAssist
+        v=VisionAssist('fusion')
+        im=Image.new('RGB',(100,100))
+        with patch('vision_backends.post',side_effect=OSError('not available')) as post:
+            self.assertIsNone(v.candidate(im,'Search',Event()))
+            self.assertIsNone(v.candidate(im,'Search',Event()))
+            self.assertEqual(post.call_count,2)

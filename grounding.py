@@ -26,9 +26,17 @@ def named_target(raw):
         return label_name(d.get('target')) if isinstance(d,dict) else None
     except (ValueError,TypeError):return None
 
+def match_name(s):
+    # Preserve operator-only labels: +, -, =, ×, ÷ are distinct targets.
+    # Text labels keep the existing punctuation-insensitive comparison.
+    import unicodedata
+    s=unicodedata.normalize('NFKC',str(s)).casefold().strip()
+    words=' '.join(re.findall(r'\w+',s))
+    return words or s
+
 def unique_center(rows,label):
     if not label:return None
-    def norm(s):return ' '.join(re.findall(r'\w+',s.casefold()))
+    norm=match_name
     points={tuple(r['point']) for r in rows if norm(r['name'])==norm(label)}
     return next(iter(points)) if len(points)==1 else None
 
@@ -37,7 +45,7 @@ def corroborated_center(rows,label,point,size):
     This saves a second model call, not target validation or user approval.
     """
     if not label:return None
-    def norm(s):return ' '.join(re.findall(r'\w+',s.casefold()))
+    norm=match_name
     matched=[r for r in rows if norm(r['name'])==norm(label)]
     if len(matched)!=1:return None
     row=matched[0]

@@ -32,3 +32,7 @@ screenshots and safe desktop tasks. Record correct target, wrong target, abstent
 p50/p95 time, peak RAM/VRAM. Test repeated labels, tiny controls, calculator digits,
 Ukrainian Start/Search, editor and a game's menu. A candidate is not a successful action.
 Real model weights, Windows service startup and end-to-end GPU tests remain unverified.
+
+## Vision Fusion
+
+Select `Vision Fusion · Auto (local)` after verifying the sidecar services on this device. UIA has priority; then OmniParser OCR/icon descriptions, then DeskForge, then Qwen's original candidate. Each non-corroborated location must pass crop verification. Rejected crops for the same planning frame are not retried blindly. The sidecars are called sequentially, not in parallel. OmniParser's parsed rows and DeskForge's per-label results are cached only for the current unchanged image; missing services are skipped for 30 seconds. The sidecars may still keep their weights resident independently: this version does not manage their RAM/VRAM lifecycle. OCR comes from OmniParser, not a standalone OCR installation. The baseline UIA + Qwen setting is preserved and Fusion is opt-in. The planner uses up to four proposals, with the final one requesting an alternative route. This is not a guarantee of successful task completion, and no task-specific scripts or new input permissions are introduced.

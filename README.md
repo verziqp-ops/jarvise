@@ -206,3 +206,5 @@ Added the Ukrainian caption «Пошук програм, налаштувань 
 The on-demand screen label denotes a mode, not ongoing inference. During a task the planning timing line shows the current phase (UIA, focus, Qwen, zoom, proposal, verification) with elapsed seconds. Verified focus is inspected once for each planning frame rather than on each retry, and checked again immediately before typing. This saves redundant reads but does not establish real-world latency.
 
 Experimental local vision adapters (OmniParser / DeskForge): see [training/VISION.md](training/VISION.md). Optional, disabled by default; no new bundled weights, no automatic download or cloud calls. Candidates still pass existing grounding checks and input authorization.
+
+Vision Fusion combines existing UIA, optional OmniParser OCR/icon detection, optional DeskForge and Qwen crop checks into sequential fallback. See [training/VISION.md](training/VISION.md) for setup limits. Symbol-only control labels are preserved. Bounded recovery attempts now explicitly request alternative visible paths and avoid duplicate rejected crops. No separate model weights have been bundled.

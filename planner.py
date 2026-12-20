@@ -194,8 +194,11 @@ class FullPlanner(Agent):
                 role=focused[0] if isinstance(focused,tuple) and focused[0] in ('browser','search') else 'editor'
                 focus_hint='\nVerified focus: '+role
             except Exception:focus_hint='\nNo verified text field. Focus a visible field before typing.'
-        for attempt in range(3):
+        failed_crops=set()
+        for attempt in range(4):
             if self.cancel.is_set():return
+            if attempt==3:
+                feedback+=' Final recovery: abandon the unsuccessful route. If an explicitly requested app is not visible on the primary desktop, use the visible Windows Start/Search control. For a calculator or non-text UI choose visible buttons, not typing. Stay within scope. If no verified route exists, explain the exact blocker.'
             request=[Message('system',messages[0].content+limit)]
             request.extend(messages[1:])
             if self.memory:
@@ -268,27 +271,43 @@ class FullPlanner(Agent):
                     original_point=grid_point((a['x'],a['y']),self.original.size)
                     corrected=corroborated_center(rows,label,original_point,self.original.size)
                     if corrected is None:
-                        center=unique_center(rows,label)
-                        if center is None and self.vision.mode!='off':
-                            self.set_phase('vision')
-                            center=await asyncio.to_thread(self.vision.candidate,self.original,label,self.cancel)
-                            if self.cancel.is_set():return
-                        center=center or original_point
-                        box=crop_box(center,self.original.size)
+                        # Different evidence sources propose centers, but
+                        # none can bypass crop verification or input policy.
+                        from grounding import match_name
                         from freefall.capture import encode_jpeg
-                        crop=encode_jpeg(self.original.crop(box),96)
-                        self.planning_calls+=1
-                        try:
-                            self.set_phase('zoom')
-                            reply=await asyncio.to_thread(self.model_api.refine_target,self.task,self.lang,label,cmd.verb,crop,self.cancel)
-                        except InterruptedError:raise
-                        except (OSError,ValueError,RuntimeError):
-                            reply=''
-                        if self.cancel.is_set():return
-                        corrected=checked_crop(reply,box)
+                        ui_center=unique_center(rows,label)
+                        async def verify_candidate(center):
+                            if center is None:return None
+                            box=crop_box(center,self.original.size)
+                            key=(match_name(label),cmd.verb,box)
+                            if key in failed_crops:return None
+                            self.planning_calls+=1
+                            try:
+                                self.set_phase('zoom')
+                                reply=await asyncio.to_thread(self.model_api.refine_target,self.task,self.lang,label,cmd.verb,encode_jpeg(self.original.crop(box),96),self.cancel)
+                            except InterruptedError:raise
+                            except (OSError,ValueError,RuntimeError):reply=''
+                            if self.cancel.is_set():raise InterruptedError
+                            result=checked_crop(reply,box)
+                            if result is None:failed_crops.add(key)
+                            return result
+                        if ui_center is not None:
+                            corrected=await verify_candidate(ui_center)
+                        # Only after the cheap UIA route fails, ask optional
+                        # sidecars one by one. If OCR/icon evidence is rejected,
+                        # DeskForge gets a chance, without rerunning Omni.
+                        if corrected is None:
+                            for stage in self.vision.stages():
+                                self.set_phase('vision')
+                                center=await asyncio.to_thread(self.vision.candidate,self.original,label,self.cancel,stage)
+                                if self.cancel.is_set():return
+                                corrected=await verify_candidate(center)
+                                if corrected is not None:break
+                        if corrected is None:
+                            corrected=await verify_candidate(original_point)
                         if corrected is None:
                             self.failure_codes.append('target_not_verified')
-                            feedback='The zoom check could not identify the proposed target. Reconsider the visible screen and choose a different target or explain the blocker.'
+                            feedback='The requested target was not verified by the available evidence. Do not retry the same coordinates or pretend it is visible. Choose a different visible route toward the original goal; for missing installed apps use verified Windows Search in primary scope; for calculator controls use buttons.'
                             self.recovery.note(feedback)
                             continue
                     x,y=to_grid(corrected,self.original.size)
@@ -314,7 +333,7 @@ class FullPlanner(Agent):
             self.failure_codes.append(code)
             self.recovery.note(feedback)
         self.planning_seconds=time.monotonic()-started
-        self.kill.trigger('no permitted planner command after three attempts: '+', '.join(self.failure_codes))
+        self.kill.trigger('no permitted planner command after bounded recovery: '+', '.join(self.failure_codes))
 
     async def decide(self,questions,**kwargs):
         if len(questions)==1 and questions[0].name=='step_done':
