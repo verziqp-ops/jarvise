@@ -234,3 +234,11 @@ class TestVisualTasks(unittest.TestCase):
         self.assertTrue(control.valid_address_text('банан'))
         self.assertFalse(control.valid_address_text('javascript:alert(1)'))
         self.assertFalse(control.valid_address_text('file:///C:/'))
+
+
+class TestWindowTaskRouting(unittest.TestCase):
+    def test_colloquial_minimize(self):
+        from visual_task import task_kind
+        for text in ('зверни вікна всі','згорни всі вікна','сверни окна все'):
+            self.assertEqual(task_kind(text,[]),'task')
+        self.assertEqual(task_kind('як згорнути всі вікна',[]),'answer')

@@ -9,7 +9,7 @@ def task_kind(text,actions):
         if len(actions)==1 and actions[0][0] in ('point','screen'):return actions[0][0]
         return 'task'
     # Natural task phrases not covered by the legacy shortcut grammar.
-    if re.match(r'^(?:відсортуй|посортуй|розсортуй|розклади|перемісти|перетягни|організуй|відкрий|відкри|открой|поклади|розмісти|зроби|сделай|перемести|arrange|sort|move|open)\b',s):return 'task'
+    if re.match(r'^(?:відсортуй|посортуй|розсортуй|розклади|перемісти|перетягни|організуй|відкрий|відкри|открой|поклади|розмісти|зроби|сделай|перемести|зверни|згорни|сверни|розгорни|закрий|закрой|мінімізуй|переключи|перемкни|arrange|sort|move|open|minimize)\b',s):return 'task'
     return None
 
 def path_points(start,end,steps=12):

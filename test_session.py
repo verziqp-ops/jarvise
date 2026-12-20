@@ -456,3 +456,35 @@ class TestVisualPlannerDrag(unittest.TestCase):
         self.assertEqual(allowed_line('press return',can_enter=True),'press return')
         self.assertIsNone(allowed_line('press win+r',can_enter=True))
         self.assertIsNone(allowed_line('press control+return',can_enter=True))
+
+
+class TestPlannerFallback(unittest.TestCase):
+    def test_exact_structured_action(self):
+        from planner import model_line
+        self.assertEqual(model_line('{"action":"click","point":[500,500]}'),'click 500 500')
+        self.assertEqual(model_line(chr(96)*3+'text\nclick 10 20\n'+chr(96)*3),'click 10 20')
+        self.assertIsNone(model_line('{"action":"click","point":[true,10]}'))
+        self.assertIsNone(model_line('{"action":"click","point":[500,1001]}'))
+        self.assertIsNone(model_line('{"action":"open","text":"google"}'))
+        self.assertIsNone(model_line('{"action":"click","point":[1,2],"extra":1}'))
+        self.assertIsNone(model_line('{"action":"enter"}'))
+        self.assertIsNone(model_line('{"action":"drag","from":[1,2],"to":[3,4]}'))
+        self.assertIsNone(model_line('I will click 10 20'))
+    def test_invalid_stream_recovers_via_json(self):
+        from planner import FullPlanner
+        calls=[]
+        class Model:
+            async def planner_stream(self,*args):yield 'open "google"\n'
+            def visual_step(self,*args):
+                calls.append(args)
+                return '{"action":"click","point":[500,500]}'
+        agent=FullPlanner(Model(),'відкрий гугл','uk',True,lambda:Image.new('RGB',(800,600),'white'))
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,step=agent.outbox.get(timeout=20)
+        self.assertEqual(kind,'step',repr(step))
+        self.assertEqual(step[:2],('click',(400,300)))
+        self.assertEqual(len(calls),1)
+        self.assertEqual(agent.history,[])
+        agent.stop()
+        agent.outbox.get(timeout=15)

@@ -1347,7 +1347,9 @@ class Freefall(Panel):
             self.say(self.t('Перевірено на екрані. ','Проверено на экране. ')+result.summary)
         else:
             detail=getattr(result,'error',None) or getattr(result,'summary',None) or result.status
-            self.say(self.t('Не вдалося підтвердити результат. ','Не удалось подтвердить результат. ')+str(detail)[:300])
+            if 'no permitted planner command' in str(detail):
+                self.say(self.t('Модель не змогла запропонувати допустиму дію після 3 спроб. Нічого нового не виконую. Спробуй уточнити ціль або вибрати 4B.','Модель не смогла предложить допустимое действие после 3 попыток. Ничего нового не выполняю. Уточни цель или выбери 4B.'))
+            else:self.say(self.t('Не вдалося підтвердити результат. ','Не удалось подтвердить результат. ')+str(detail)[:300])
 
     def mark(self,result,kind):
         self.pending_text=None
