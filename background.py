@@ -127,7 +127,7 @@ class Bound:
         self.edit_details(focus)
         # Only system-defined ordinary Edit messages; never arbitrary pointer
         # messages or global input. Bound synchronous wait.
-        if msg not in (0x000D,0x00B0,0x000E,0x00D7,0x00B1,0x00C2):raise ValueError('unsupported edit message')
+        if msg not in (0x000D,0x00B0,0x000E,0x00D7,0x00B1,0x00C2,0x00D5):raise ValueError('unsupported edit message')
         send=self.u.SendMessageTimeoutW
         send.argtypes=[wt.HWND,wt.UINT,ct.c_size_t,ct.c_ssize_t,wt.UINT,wt.UINT,ct.POINTER(ct.c_size_t)]
         send.restype=ct.c_ssize_t
@@ -247,18 +247,29 @@ class Bound:
             # EM_REPLACESEL is a system message (< WM_USER), with a UTF-16
             # string. It edits the selected control without focus/clipboard.
             value=text.replace('\n','\r\n')
-            if self.edit_message(focus,0x000E)+len(value.encode('utf-16-le'))//2>65534:
-                raise ValueError('document too large for verified background input')
-            selection=self.edit_message(focus,0x00B0)&0xffff
+            length=self.edit_message(focus,0x000E)
+            if length>65534:raise ValueError('document too large for verified background input')
+            before=ct.create_unicode_buffer(length+1)
+            self.edit_message(focus,0x000D,length+1,ct.addressof(before))
+            original=before.value.encode('utf-16-le')
+            packed=self.edit_message(focus,0x00B0)&0xffffffff
+            start,end=packed&0xffff,(packed>>16)&0xffff
+            if not 0<=start<=end<=len(original)//2 or len(original)//2!=length:
+                raise ValueError('selection unavailable')
+            requested=original[:start*2]+value.encode('utf-16-le')+original[end*2:]
+            limit=self.edit_message(focus,0x00D5)  # EM_GETLIMITTEXT
+            if len(requested)//2>min(65534,limit):
+                raise ValueError('would exceed editor text limit; no input sent')
             buffer=ct.create_unicode_buffer(value)
             if self.u.GetAsyncKeyState(27)&0x8000 or cancelled.is_set():raise InterruptedError('typing stopped')
+            if self.focused_edit()[0]!=focus or self.edit_message(focus,0x00B0)&0xffffffff!=packed:
+                raise ValueError('edit selection changed')
             self.edit_message(focus,0x00C2,1,ct.addressof(buffer))
             length=self.edit_message(focus,0x000E)
             if length>65534:raise ValueError('text verification unavailable')
             result=ct.create_unicode_buffer(length+1)
             self.edit_message(focus,0x000D,length+1,ct.addressof(result))
-            encoded=result.value.encode('utf-16-le')
-            if not encoded[selection*2:].startswith(value.encode('utf-16-le')):
+            if result.value.encode('utf-16-le')!=requested:
                 raise ValueError('editor did not retain the requested text')
             return True
         for unit in memoryview(text.replace('\n','\r').encode('utf-16-le')).cast('H'):

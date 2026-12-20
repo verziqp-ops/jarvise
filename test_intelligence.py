@@ -89,8 +89,11 @@ class WindowsIntegration(unittest.TestCase):
                 gui.SendMessage(edit,0x000D,len(buf),ctypes.addressof(buf))
                 self.assertEqual(buf.value.replace('\r\n','\n'),'Привіт\nWindows')
                 gui.SendMessage(edit,0x00C5,1,0)  # EM_LIMITTEXT
-                with self.assertRaisesRegex(ValueError,'did not retain'):
+                with self.assertRaisesRegex(ValueError,'would exceed editor text limit'):
                     target.typing('additional text',threading.Event(),edit)
+                buf=ctypes.create_unicode_buffer(200)
+                gui.SendMessage(edit,0x000D,len(buf),ctypes.addressof(buf))
+                self.assertEqual(buf.value.replace('\r\n','\n'),'Привіт\nWindows')
             finally:
                 if proc.poll() is None:proc.terminate()
                 proc.wait(timeout=5)
