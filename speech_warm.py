@@ -36,12 +36,14 @@ class WarmSpeech:
         self.url=None
         self.backend=None
         self.config=None
+        self.failed=set()
         self.http=urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def enable(self):
         self.close()
         with self.lock:
             self.session=threading.Event()
+            self.failed.clear()
             return self.session
 
     def close(self):
@@ -59,12 +61,17 @@ class WarmSpeech:
 
     def ensure(self,candidates,model,threads,session,cancel):
         if session is None or session.is_set() or cancel.is_set():raise InterruptedError
+        candidates=list(candidates)
+        with self.lock:
+            if self.session is not session:raise InterruptedError
+            if self.proc and self.proc.poll() is None and self.url and any(self.config==(str(folder/'whisper-server.exe'),str(model),threads) for _,folder in candidates):return
         for backend,folder in candidates:
             exe=folder/'whisper-server.exe'
             if not exe.is_file():continue
             config=(str(exe),str(model),threads)
             with self.lock:
                 if self.session is not session or cancel.is_set():raise InterruptedError
+                if config in self.failed:continue
                 if self.config==config and self.proc and self.proc.poll() is None and self.url:return
                 self._stop()
                 with socket.socket() as sock:
@@ -76,7 +83,9 @@ class WarmSpeech:
                       '-m',str(model),'-t',str(threads),'-bs','1','-bo','1','-nf','-nt','-nc']
                 if backend=='CPU':args+=['-ng']
                 try:proc=self.proc=subprocess.Popen(args,cwd=folder,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                except OSError:continue
+                except OSError:
+                    self.failed.add(config)
+                    continue
             try:
                 deadline=time.monotonic()+35
                 while time.monotonic()<deadline:
@@ -93,7 +102,9 @@ class WarmSpeech:
                     if session.wait(.1):raise InterruptedError
             finally:
                 with self.lock:
-                    if self.proc is proc and not self.url:self._stop()
+                    if self.proc is proc and not self.url:
+                        self._stop()
+                        if self.session is session and not cancel.is_set():self.failed.add(config)
         raise RuntimeError('resident Whisper not available')
 
     def infer(self,pcm,lang,cancel):
@@ -108,7 +119,10 @@ class WarmSpeech:
             if cancel.is_set() or session.is_set():raise InterruptedError
             if not isinstance(result.get('text'),str):raise ValueError('invalid speech response')
             return result['text'].strip(),backend
+        except InterruptedError:raise
         except (OSError,ValueError):
             with self.lock:
-                if self.session is session:self._stop()
+                if self.session is session:
+                    if self.config:self.failed.add(self.config)
+                    self._stop()
             raise

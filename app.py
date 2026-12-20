@@ -331,6 +331,7 @@ class Freefall(Panel):
         threading.Thread(target=task,daemon=True).start()
 
     def refresh_targets(self):
+        prior=self.target.currentData() if self.secondary and self.scope_choice=='window' else 'desktop'
         if self.busy or self.agent or self.repeat_action or self.replacement or self.screen_feed:self.abort()
         self.bound=None
         self.native_pointer=False
@@ -340,11 +341,16 @@ class Freefall(Panel):
         self.target.addItem(self.t('Вибери вікно','Выбери окно'))
         if not self.preview:
             for title,key in background.windows(): self.target.addItem(title,key)
-        self.target.setCurrentIndex(0)
-        self.scope_choice='desktop'
+        index=next((i for i in range(2,self.target.count()) if self.target.itemData(i)==prior),0) if self.secondary else 0
+        self.target.setCurrentIndex(index)
+        self.scope_choice='window' if index else 'desktop'
         if self.secondary and not self.preview:
-            self.bound=background.ScreenCursor(self.desktop)
-            self.cursor.place(self.bound.global_pos())
+            try:self.bound=background.Bound(tuple(prior)) if index else background.ScreenCursor(self.desktop)
+            except (OSError,ValueError):
+                self.target.setCurrentIndex(1)
+                self.scope_choice='window'
+                self.bound=None
+            if self.bound:self.cursor.place(self.bound.global_pos())
         self.update_mode_status()
 
     def bind(self,*_):
@@ -398,6 +404,7 @@ class Freefall(Panel):
 
     def change_live(self,on):
         self.live_enabled=bool(on)
+        if on and not self.preview and not self.stream and self.realtime_audio is None:self.listen()
         if not on:
             self.repeat_mode.setChecked(False)
             self.cancel_partial()
@@ -625,7 +632,7 @@ class Freefall(Panel):
         if self.preview:return
         now=time.monotonic()
         if now>=self.status_at:
-            self.gpu_note.setText('Qwen: '+self.bot.backend+'  ·  Whisper: '+brain.speech_backend)
+            self.gpu_note.setText('Qwen: '+self.bot.backend+'  ·  Whisper: '+brain.speech_status())
             self.status_at=now+1
         import win32api
         for key,fn in ((119,self.listen),(27,self.abort)):
@@ -730,7 +737,7 @@ class Freefall(Panel):
             return
         if not payload:return
         # Background conversation is not automatically a computer command.
-        if spoken and kind=='task' and not control.action_request(payload) and not control.parse(payload):
+        if spoken and kind=='task' and not control.action_request(payload) and not control.parse(payload) and not control.spoken_question(payload):
             self.listener_note.setText(self.t('Для дії скажи конкретну команду; для питання введи текст.','Для действия скажи конкретную команду; для вопроса введи текст.'))
             return
         if kind=='replace' or self.observing or self.retired:
@@ -927,7 +934,7 @@ class Freefall(Panel):
                 self.execute(kind,value)
             if not any(k=='type' for k,v in actions):
                 self.memory.record(self.memory_scope,'action',text,'Input sent; outcome not verified','sent')
-            self.say(self.t('Дії надіслано у вибране вікно.','Действия отправлены в выбранное окно.') if self.bound else self.t('Готово.','Готово.'))
+            self.say(self.t('Запит на відкриття надіслано Windows.','Запрос на открытие отправлен Windows.') if any(k in ('open','web','video','images','file') for k,v in actions) else (self.t('Дії надіслано у вибране вікно.','Действия отправлены в выбранное окно.') if self.bound else self.t('Дію надіслано.','Действие отправлено.')))
         except Exception as exc:self.fault(exc)
 
     def prepare_repeat(self,text):

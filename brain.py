@@ -34,6 +34,13 @@ def start_speech(turbo,preference):
 def stop_speech():
     _warm.close()
 
+def speech_status():
+    with _warm.lock:
+        if _warm.url:return str(_warm.backend)+' · warm'
+        if _warm.proc:return 'loading…'
+        if _warm.session:return 'CLI / '+speech_backend.replace(' · warm','')
+        return 'idle'
+
 
 HOME = Path(r"E:\Freefall")
 BIN = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent

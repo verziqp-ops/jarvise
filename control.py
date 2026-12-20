@@ -35,11 +35,15 @@ def normalize_voice(text):
     if '?' in raw:return raw
     # Strip conversational lead-ins, not negations or arbitrary words.
     s=re.sub(r'^(?:(?:джарвіс|джарвис|jarvis|freefall|фріфолл?|слухай|чуєш|дивись|дивися|давай|будь ласка|можеш|можна|пожалуйста|можешь)[, ]+)+','',raw,flags=re.I)
-    match=re.fullmatch(r'(відкрий|відкрац|відкрай|відкраї|відкри|відкрій|відкрив|открой|откри|open|запусти)\s+(гугл|гугл[еа]|google|ютуб|ютюб|youtube|телеграм|telegram|discord|діскорд|спотіфай|spotify)[ .,!?]*',s,re.I)
+    match=re.fullmatch(r'(відкрий|відкрац|відкрай|відкраї|відкри|відкрій|відкрити|відкрив|открой|откри|open|запусти)\s+(гугл|гугл[еа]|google|ютуб|ютюб|youtube|телеграм|telegram|discord|діскорд|спотіфай|spotify)[ .,!?]*',s,re.I)
     # "відкрив" is past tense, not permission to act.
     if match and match[1].lower()!='відкрив':
         return 'відкрий '+match[2].lower().replace('гугле','гугл').replace('гугла','гугл')
     return s or raw
+
+def spoken_question(text):
+    s=normalize_voice(text).strip().lower()
+    return bool(re.match(r'^(?:що|чому|як|де|скільки|який|яка|яке|поясни|розкажи|скажи|что|почему|как|где|сколько|объясни|расскажи|what|why|how)\b',s))
 
 def action_request(text):
     s=normalize_voice(text).strip().lower()

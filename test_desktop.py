@@ -123,7 +123,7 @@ class TestAcceleration(unittest.TestCase):
 
 class TestVoiceCorrection(unittest.TestCase):
     def test_known_voice_errors(self):
-        for s in ('відкрац гугл','відкрай гугл','чуєш, відкрий гугл','давай відкрий Google'):
+        for s in ('відкрац гугл','відкрай гугл','чуєш, відкрий гугл','давай відкрий Google','можеш відкрити гугл'):
             self.assertEqual(control.parse(s),[('open','google')],s)
         for s in ('не відкрий гугл','гугл','відкрив гугл','чи відкрив гугл?'):
             self.assertEqual(control.parse(s),[],s)
