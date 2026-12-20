@@ -9,3 +9,11 @@ The initial GUI dataset contains generated mock controls, synthetic colloquial U
 5. For speech, compare Whisper Small and Turbo on explicitly supplied, labeled recordings of ordinary Ukrainian and mixed-language phrases; keep recordings local, do not silently record. Calculate word error rate and time with evaluate.py --speech-results results.json (array of reference, recognized, seconds). Fine-tuning Whisper is separate from Qwen LoRA. No speech recording or real speech accuracy measurements are included.
 
 A stronger model can improve accuracy but may increase inference latency; fewer failed attempts can reduce total task time. Do not promote a checkpoint unless it improves real held-out tasks without reducing safety checks.
+
+## Live voice comparison on the actual PC
+
+Use your own explicitly consented recordings, not synthetic TTS or other people's conversations. Prepare 20–40 mono 16 kHz PCM16 WAV files of 1–30 s, including Ukrainian, Russian, English, code-switching, app names, natural pauses and quiet/noisy variants. Keep them outside Git. Create a local JSON array of objects such as `{"wav":"01.wav","reference":"Відкрий Visual Studio Code","language":"auto"}`. Reference text is what was actually said, not the ideal corrected command. With Jarvis closed, run in the existing development Python environment:
+
+`python training/voice_benchmark.py --manifest E:/Freefall/private-voice/manifest.json --runtime <extracted-runtime-folder> --device auto`
+
+Run again with `--device cpu` for CPU comparison. Already installed Small/Turbo only; missing Turbo is reported, not downloaded. The benchmark reports aggregate WER, empty results, initial inference, p50/p95, real-time factor and backend; it does not output transcript text or paths, record audio, or send anything over the network. Use a separate held-out set before any model promotion. This script is a development tool, not yet a button in the packaged EXE. No live benchmark has been executed here.

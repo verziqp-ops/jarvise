@@ -153,3 +153,32 @@ class Guardrails(unittest.TestCase):
             Freefall.tick(ui)
             Freefall.tick(ui)
         ui.abort.assert_called_once_with()
+
+
+class EvidenceAndLatency(unittest.TestCase):
+    def test_preview_requires_measured_fast_engine(self):
+        from speech_budget import SpeechBudget
+        b=SpeechBudget()
+        self.assertFalse(b.permits('CPU',2))
+        b.observe('CPU',2,3)
+        self.assertFalse(b.permits('CPU',2))
+        b.observe('GPU',4,.8)
+        self.assertTrue(b.permits('GPU',3))
+        self.assertFalse(b.permits('GPU',9))
+        self.assertFalse(b.permits('CPU',3))
+        b.observe('GPU',2,3)
+        self.assertFalse(b.permits('GPU',2))
+        b.reset()
+        self.assertFalse(b.permits('GPU',2))
+
+    def test_tiny_target_change_is_distinct_from_no_change(self):
+        from PIL import Image,ImageDraw
+        from recovery import observed_change,ActionReceipt
+        a=Image.new('RGB',(1920,1080),'white')
+        b=a.copy()
+        ImageDraw.Draw(b).rectangle((950,535,975,545),fill='black')
+        self.assertEqual(observed_change(a,b,(960,540)),'target_region_changed')
+        self.assertEqual(observed_change(a,a,(960,540)),'no_visible_change')
+        self.assertEqual(observed_change(a,b.resize((800,600)),(960,540)),'geometry_changed')
+        self.assertFalse(ActionReceipt().text_verified)
+        self.assertTrue(ActionReceipt(text_verified=True).text_verified)

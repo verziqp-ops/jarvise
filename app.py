@@ -942,7 +942,7 @@ class Freefall(Panel):
         preference=self.gpu.currentData()
         self.partial_at=time.monotonic()
         def task():
-            try:result=brain.transcribe(pcm,lang,turbo,cancelled=token,preference=preference)
+            try:result=brain.preview_transcribe(pcm,lang,token)
             except Exception:result=''
             if not token.is_set():self.partial_event.emit(token,result)
         self.partial_worker=threading.Thread(target=task,daemon=True)
@@ -1172,8 +1172,7 @@ class Freefall(Panel):
                         return
             if self.voice_speaking and not self.partial_token:
                 chunk=self.vad.utterance()
-                fast=brain.partial_worthwhile()
-                if (56000 if fast else 128000)<=len(chunk)<480000 and time.monotonic()-self.partial_at>=(2 if fast else 6):
+                if brain.partial_worthwhile(len(chunk)) and time.monotonic()-self.partial_at>=2:
                     self.start_partial(chunk,'auto' if self.detect.isChecked() else self.lang(),self.turbo.isChecked())
         self.tick_repeat()
         self.tick_screen()
@@ -1870,14 +1869,20 @@ class Freefall(Panel):
                     self.replan_agent()
                     return
                 raise
+            # Esc can be pressed while UIA is verifying a target and before
+            # the Qt timer gets another turn. Check again at the input boundary.
+            import win32api
+            if win32api.GetAsyncKeyState(27)&0x8000 or (kind=='task' and (not self.agent or self.agent.cancel.is_set())):
+                raise InterruptedError('input cancelled before posting')
+            text_verified=False
             # Do not retry exceptions from mouse(): an input may already have
             # been posted. Only the pre-input checks above permit recovery.
             if op=='type':
                 if not self.agent or not text_ok(text,isinstance(self.bound,background.Bound)):
                     raise ValueError('unsupported typing')
-                if self.bound:self.bound.typing(text,self.agent.cancel,expected=target)
+                if self.bound:text_verified=self.bound.typing(text,self.agent.cancel,expected=target) is True
                 else:
-                    self.desktop.typing(text,self.agent.cancel,expected=target)
+                    text_verified=self.desktop.typing(text,self.agent.cancel,expected=target) is True
                     self.browser_typed_target=target if target[0]=='browser' else None
             elif op=='enter':
                 if self.secondary or not self.agent or target!=self.browser_typed_target:raise ValueError('unsupported enter')
@@ -1911,7 +1916,8 @@ class Freefall(Panel):
                 self.busy=True
                 self.set_status('FREEFALL   /   QWEN3-VL')
                 self.say(self.t('Перевіряю результат…','Проверяю результат…'))
-                self.agent.inbox.put(True)
+                from recovery import ActionReceipt
+                self.agent.inbox.put(ActionReceipt(text_verified=text_verified))
             else:self.say(self.t('Клік надіслано.','Клик отправлен.'))
         except Exception as exc:self.fault(exc)
 

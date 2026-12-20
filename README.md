@@ -190,3 +190,7 @@ Ordinary Edit drag now uses scoped native text selection without mouse-down; hid
 ### Автоматична передача голосу та діагностика планувальника
 
 Після завершення розпізнавання голосова фраза за замовчуванням передається до асистента без Enter. Нова настройка voice_review_v2 початково OFF (старе значення мігрує на автоматичний режим); користувач може ввімкнути ручний перегляд у налаштуваннях. Це не скасовує погодження зовнішніх або небезпечних дій. Планувальник зберігає коди причин невдалих спроб без запису сирого тексту моделі чи зображень: відсутня назва цілі, непідтверджений об’єкт, повтор або недопустима/недоступна дія. Другий курсор на всьому екрані не підтримує текстове введення; область не перемикається автоматично.
+
+### Evidence and measured preview budget
+
+Partial speech decoding now requires a measured fast resident engine (no extra process or CLI fallback for a speculative preview). The first completed utterance establishes the budget; slow devices skip speculative previews rather than delay final recognition. This is still periodic Whisper decoding, not true streaming ASR. Each posted task action now records local visual change near the target or on the screen; only a successful classic editor readback is marked text-verified. The model receives these observations as evidence, not proof of task completion. Esc and cancellation are checked again at the input boundary, without removing approval or scope checks. See training/voice_benchmark.py for opt-in live WAV comparison on the actual PC.

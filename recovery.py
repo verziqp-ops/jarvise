@@ -1,5 +1,20 @@
 """Bounded local recovery; never an authorization or an input executor."""
 from PIL import ImageChops, ImageStat
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class ActionReceipt:
+    # True only when an editor readback verified the requested insertion.
+    # A posted event alone is not a verified result.
+    text_verified:bool=False
+
+def observed_change(before,after,pos):
+    if before.size!=after.size:return 'geometry_changed'
+    a,patch_a=fingerprint(before,pos)
+    b,patch_b=fingerprint(after,pos)
+    if not similar(patch_a,patch_b,threshold=2):return 'target_region_changed'
+    if not similar(a,b,threshold=3):return 'screen_changed'
+    return 'no_visible_change'
 
 class StaleTarget(ValueError):
     """The approved screenshot is stale, detected before any input was sent."""

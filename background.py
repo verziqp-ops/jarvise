@@ -260,7 +260,7 @@ class Bound:
             encoded=result.value.encode('utf-16-le')
             if not encoded[selection*2:].startswith(value.encode('utf-16-le')):
                 raise ValueError('editor did not retain the requested text')
-            return
+            return True
         for unit in memoryview(text.replace('\n','\r').encode('utf-16-le')).cast('H'):
             if cancelled.is_set() or self.u.GetAsyncKeyState(27)&0x8000:raise InterruptedError('typing stopped')
             current,_=self.focused_edit()
@@ -306,6 +306,8 @@ class ScreenCursor:
     def mouse(self,kind,n,expected=None):
         target=self.child()
         if expected is None or target!=expected:raise ValueError('screen target needs approval')
+        import win32api
+        if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
         h,pid=target
         x,y=self.pos if kind=='scroll' else self.g.ScreenToClient(h,self.pos)
         packed=ct.c_long((x&65535)|((y&65535)<<16)).value
@@ -313,6 +315,7 @@ class ScreenCursor:
             self.g.PostMessage(h,0x20a,ct.c_long((120*n)<<16).value,packed)
         else:
             for i in range(n):
+                if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
                 if self.child()!=target:raise ValueError('target changed')
                 self.g.PostMessage(h,0x203 if i else 0x201,1,packed)
                 self.g.PostMessage(h,0x202,0,packed)

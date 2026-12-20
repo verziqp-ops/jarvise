@@ -15,16 +15,19 @@ import wave
 from pathlib import Path
 import acceleration
 from speech_warm import WarmSpeech, prompt as speech_prompt
+from speech_budget import SpeechBudget
 from live_runtime import action_schema
 
 speech_backend='CPU'
 _speech_lock=threading.Lock()
 _warm=WarmSpeech()
+_speech_budget=SpeechBudget()
 
 def speech_model(turbo):
     return HOME/'Models'/TURBO[0][0] if turbo and ready(TURBO) else BIN/'speech'/'small.bin'
 
 def start_speech(turbo,preference):
+    _speech_budget.reset()
     session=_warm.enable()
     def prewarm():
         with _speech_lock:
@@ -36,9 +39,21 @@ def start_speech(turbo,preference):
 def stop_speech():
     _warm.close()
 
-def partial_worthwhile():
-    # Avoid a speculative decode competing with the final utterance on CPU.
-    with _warm.lock:return _warm.backend=='CUDA' and bool(_warm.url)
+def partial_worthwhile(pcm_bytes=56000):
+    with _warm.lock:
+        config=_warm.config
+        available=bool(_warm.url and _warm.session and not _warm.session.is_set())
+    return available and _speech_budget.permits(config,pcm_bytes/32000)
+
+def preview_transcribe(pcm,lang,cancelled):
+    # No engine start, no CLI fallback, no waiting for the inference lock.
+    if cancelled.is_set() or not partial_worthwhile(len(pcm)) or not _speech_lock.acquire(blocking=False):return ''
+    try:
+        if cancelled.is_set() or not partial_worthwhile(len(pcm)):return ''
+        result,_=_warm.infer(pcm,lang,cancelled)
+        return result
+    except (OSError,RuntimeError,ValueError,InterruptedError):return ''
+    finally:_speech_lock.release()
 
 def speech_status():
     with _warm.lock:
@@ -79,7 +94,10 @@ def transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
                 if session and not session.is_set():
                     try:
                         _warm.ensure(acceleration.whisper_candidates(BIN,HOME,preference),speech_model(turbo),min(6,os.cpu_count() or 2),session,token)
+                        started=time.monotonic()
                         result,backend=_warm.infer(pcm,lang,token)
+                        with _warm.lock:config=_warm.config
+                        if result and not result.startswith('['):_speech_budget.observe(config,len(pcm)/32000,time.monotonic()-started)
                         speech_backend=backend+' · warm'
                         return result
                     except InterruptedError:raise

@@ -245,13 +245,17 @@ class Desktop:
         if expected[0] in ('browser','search'):
             valid=valid_address_text(text) if expected[0]=='browser' else valid_search_text(text)
             if not valid:raise ValueError('unsupported focused text')
+            import win32api
+            if cancelled.is_set() or win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
             self.os.post(OSEvent('unicode',text=text))
             return
         h,pid,tid,focus=expected
-        Bound((h,pid,tid)).typing(text,cancelled,expected=focus)
+        return Bound((h,pid,tid)).typing(text,cancelled,expected=focus)
 
     def submit_address(self,expected,cancelled):
         if cancelled.is_set() or expected[0]!='browser' or self.focused_edit()[0]!=expected:raise ValueError('address focus changed')
+        import win32api
+        if cancelled.is_set() or win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
         self.keys(('return',))
 
     def drag_target(self,start,end):

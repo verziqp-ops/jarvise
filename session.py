@@ -4,7 +4,7 @@ import json
 import queue
 import threading
 import time
-from recovery import Recovery, similar
+from recovery import Recovery, similar, ActionReceipt, observed_change
 from freefall.brain import Brain, BrainConfig
 from freefall.clock import SessionClock
 from freefall.safety.gate import SafetyGate
@@ -40,6 +40,7 @@ class Agent(LocalDecider):
         self.inbox=queue.Queue()
         self.outbox=queue.Queue()
         self.history=[]
+        self.observations=[]
         self.checked=False
         self.failure=None
         self.recovery=Recovery()
@@ -143,20 +144,24 @@ class Agent(LocalDecider):
             self.retry_stale=self.recovery.stale()
             self.kill.trigger('target changed before input')
             return ExecResult(cmd,error='stale_target')
-        if approved is not True:
+        if approved is not True and not isinstance(approved,ActionReceipt):
             self.kill.trigger('cancel')
             return ExecResult(cmd,error='cancel')
         before=self.original
         self.history.append(step)
         self.recovery.record(op,pos,before)
         sent=self.clock.now()
-        previous=before.convert('RGB').resize((160,90))
+        evidence='no_visible_change'
         for delay in (.12,.24,.36):
             await asyncio.sleep(delay)
+            if self.cancel.is_set():return ExecResult(cmd,error='cancel')
             self.frame()
-            if not similar(previous,self.original.convert('RGB').resize((160,90))):
-                break
-        else:
+            evidence=observed_change(before,self.original,pos)
+            if evidence!='no_visible_change':break
+        verified=isinstance(approved,ActionReceipt) and approved.text_verified and op=='type'
+        self.observations.append((op,pos,'text_readback_verified' if verified else evidence))
+        self.observations=self.observations[-8:]
+        if evidence=='no_visible_change' and not verified:
             self.recovery.note('Last input was posted but no substantial screen change was observed. Check the result, do not blindly resend it.')
         return ExecResult(cmd,posted_t=sent,injected=True)
 
