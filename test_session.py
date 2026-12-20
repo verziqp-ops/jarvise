@@ -385,3 +385,43 @@ class TestScreenRetry(unittest.TestCase):
         self.assertIsNone(f.snapshot()[3])
         self.assertEqual(f.revision,old+1)
         f.stop()
+
+
+class TestVoiceReview(unittest.TestCase):
+    def test_pause_between_words_is_not_an_endpoint(self):
+        import struct
+        from voice_review import new_vad
+        v=new_vad()
+        speech=struct.pack('<h',6200)*480
+        silence=bytes(960)
+        events=[]
+        for chunk in [silence]*6+[speech]*15+[silence]*12+[speech]*15:
+            events.extend(e.kind for e in v.feed(chunk,emit_speech=False))
+        self.assertEqual(events,['start'])
+        for _ in range(20):events.extend(e.kind for e in v.feed(silence,emit_speech=False))
+        self.assertEqual(events,['start','end'])
+    def test_review_and_explicit_stop(self):
+        from voice_review import needs_review
+        self.assertTrue(needs_review('відкрий гугл','відкрий гугл',True))
+        self.assertFalse(needs_review('відкрий гугл','відкрий гугл',False))
+        self.assertTrue(needs_review('відкрий на','відкрий на',False))
+        self.assertFalse(needs_review('стоп','стоп',True,True))
+        self.assertFalse(needs_review('статус','статус',True,True))
+    def test_review_fills_draft_without_dispatch(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(busy=False,observing=False,agent=None,pending=None,
+            repeat_action=None,replacement=None,retired=[],last_voice_text='',voice_draft='',
+            voice_raw=Mock(),edit=Mock(),line=Mock(),listener_note=Mock(),tab=Mock(),
+            voice_review=Mock(),dispatch_live=Mock(),t=lambda uk,ru:uk)
+        ui.voice_review.isChecked.return_value=True
+        ui.line.text.return_value=''
+        Freefall.accept_transcript(ui,'відкрац гугл')
+        ui.line.setText.assert_called_once_with('відкрий гугл')
+        ui.dispatch_live.assert_not_called()
+        self.assertEqual(ui.last_voice_text,'відкрац гугл')
+        ui.line.text.return_value='my typed draft'
+        ui.line.setText.reset_mock()
+        Freefall.accept_transcript(ui,'відкрий YouTube')
+        ui.line.setText.assert_not_called()

@@ -20,6 +20,7 @@ from recovery import StaleTarget
 from listener import route, release_idle
 from context_memory import ContextMemory
 from natural_intent import validate_intent
+from voice_review import new_vad, needs_review
 from uia_read import scoped_reader, match_point
 import updates
 import key_store
@@ -48,6 +49,8 @@ class Freefall(Panel):
         self.last_task_status=''
         self.status_at=0.0
         self.voice_started=0.0
+        self.last_voice_text=''
+        self.voice_draft=''
         self.intent_text=''
         self.realtime_connected=False
         self.gemini_key=''
@@ -87,6 +90,7 @@ class Freefall(Panel):
         except (OSError,ValueError): options={}
         self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True))
         self.memory_toggle.setChecked(self.memory.enabled)
+        self.voice_review.setChecked(options.get('voice_review',True))
         self.language.setCurrentIndex(int(options.get('language')=='ru'))
         self.gpu.setCurrentIndex(int(options.get('gpu','auto')=='cpu'))
         self.bot.preference=self.gpu.currentData()
@@ -127,6 +131,7 @@ class Freefall(Panel):
         self.gpu.currentIndexChanged.connect(self.changed)
         self.cuda_download.clicked.connect(self.download_cuda)
         self.memory_toggle.toggled.connect(self.change_memory)
+        self.voice_review.toggled.connect(self.change_voice_review)
         self.memory_edit.clicked.connect(self.edit_memory)
         self.memory_clear.clicked.connect(self.clear_memory)
         self.device.currentIndexChanged.connect(self.changed)
@@ -163,7 +168,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -180,7 +185,10 @@ class Freefall(Panel):
         self.edit.setText(t('Виправити розпізнаний текст','Исправить распознанный текст'))
         self.reply.setText(t('Скажи «Відкрий Google і знайди краба» або запитай, що означає помилка на екрані.','Скажи «Открой Google и найди краба» или спроси, что означает ошибка на экране.'))
         self.hint.setText(t('Відповіді зʼявляються тут без звуку.','Ответы появляются здесь без звука.'))
-        self.line.setPlaceholderText(t('Напиши команду…','Напиши команду…'))
+        self.line.setPlaceholderText(t('Напиши команду або запитання…','Напиши команду или вопрос…'))
+        self.send.setToolTip(t('Надіслати · Enter','Отправить · Enter'))
+        self.composer_title.setText(t('ТЕКСТОВА КОМАНДА · ENTER','ТЕКСТОВАЯ КОМАНДА · ENTER'))
+        self.voice_review_labels()
         self.langtitle.setText(t('МОВА ГОЛОСУ Й ТЕКСТУ','ЯЗЫК ГОЛОСА И ТЕКСТА'))
         self.mictitle.setText(t('МІКРОФОН','МИКРОФОН'))
         self.device.setItemText(0,t('Типовий пристрій Windows','По умолчанию в Windows'))
@@ -407,11 +415,48 @@ class Freefall(Panel):
             self.turbo.setChecked(False)
             self.download_model(True)
 
+    def voice_review_labels(self):
+        on=self.voice_review.isChecked()
+        self.voice_review.setText(self.t('Перевіряти голосові команди','Проверять голосовые команды')+(' · ON' if on else ' · OFF'))
+        self.voice_review_note.setText(self.t('Увімкнено: перевір текст і натисни Enter. Стоп і статус працюють одразу.','Включено: проверь текст и нажми Enter. Стоп и статус работают сразу.') if on else self.t('Вимкнено: чіткі команди виконуються одразу. Незрозумілі — потребують уточнення.','Выключено: понятные команды выполняются сразу. Непонятные — требуют уточнения.'))
+
+    def change_voice_review(self,on):
+        self.voice_review_labels()
+        if not self.preview:
+            try:
+                settings=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
+                settings['voice_review']=bool(on)
+                self.cfg.write_text(json.dumps(settings),'utf8')
+            except (OSError,ValueError,TypeError):
+                self.voice_review_note.setText(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
+
     def correct(self):
-        self.abort()
-        self.line.setText(self.query.text())
+        # Editing a transcript is not a request to cancel an active job.
+        text=self.last_voice_text or self.query.text()
+        self.tab(0)
+        self.line.setText(text)
+        self.voice_draft=text
+        self.activateWindow()
         self.line.setFocus()
         self.line.selectAll()
+
+    def accept_transcript(self,result):
+        raw=result.strip()[:1200]
+        self.last_voice_text=raw
+        self.voice_raw.setText(self.t('Почув: ','Услышал: ')+raw)
+        self.edit.show()
+        text=control.normalize_voice(raw)
+        active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
+        if needs_review(raw,text,self.voice_review.isChecked(),active,bool(self.pending)):
+            if not self.line.text().strip() or self.line.text()==self.voice_draft:
+                self.line.setText(text)
+                self.voice_draft=text
+                self.listener_note.setText(self.t('Перевір команду в полі внизу. Enter — надіслати.','Проверь команду в поле внизу. Enter — отправить.'))
+            else:
+                self.listener_note.setText(self.t('Твій текст не змінено. Для голосу натисни «Виправити розпізнаний текст».','Твой текст не изменён. Для голоса нажми «Исправить распознанный текст».'))
+            self.tab(0)
+            return
+        self.dispatch_live(text,spoken=True)
 
     def download_model(self,turbo=False):
         if self.downloading:return
@@ -467,7 +512,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -721,7 +766,7 @@ class Freefall(Panel):
         try:
             import sounddevice as sd
             self.audio=queue.Queue(maxsize=60)
-            self.vad=EnergyVAD(hangover_ms=300,max_utterance_s=16)
+            self.vad=new_vad()
             def feed(data,frames,stamp,flags):
                 if not self.authorizing and (not self.busy or self.live_enabled or self.observing) and not self.voice_token:
                     try: self.audio.put_nowait(bytes(data))
@@ -811,8 +856,7 @@ class Freefall(Panel):
                 self.say(self.t('Повтор зупинено: голос не розпізнано.','Повтор остановлен: голос не распознан.'))
             else:self.say(self.t('Не розчув. Повтори команду.','Не расслышал. Повтори команду.'))
             return
-        self.edit.show()
-        self.dispatch_live(control.normalize_voice(result),spoken=True)
+        self.accept_transcript(result)
 
     def dispatch_live(self,text,spoken=False):
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
@@ -936,9 +980,8 @@ class Freefall(Panel):
             if isinstance(result,Exception): raise result
             if kind=='voice':
                 if result and not result.startswith('['):
-                    self.edit.show()
                     self.voice_time.setText(self.t('Розпізнавання: ','Распознавание: ')+f'{time.monotonic()-self.voice_started:.1f} s')
-                    self.dispatch_live(control.normalize_voice(result),spoken=True)
+                    self.accept_transcript(result)
                 else:self.say(self.t('Не розчув. Повтори, будь ласка.','Не расслышал. Повтори, пожалуйста.'))
             elif kind=='intent':
                 intent=validate_intent(result)
@@ -979,8 +1022,13 @@ class Freefall(Panel):
             except OSError:pass
 
     def send_text(self):
-        if (self.busy and not self.live_enabled and not self.observing) or not self.line.text().strip(): return
+        if self.realtime_audio is not None or not self.line.text().strip():return
         text=self.line.text().strip()
+        active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
+        if route(text,active,bool(self.pending))[0]=='busy':
+            self.listener_note.setText(self.t('Завдання триває. Напиши «стоп» або «зміни завдання: …». Текст залишено.','Задача продолжается. Напиши «стоп» или «измени задачу: …». Текст оставлен.'))
+            self.tab(0)
+            return
         self.cancel_partial()
         if self.voice_token:
             self.voice_token.set()
@@ -988,11 +1036,12 @@ class Freefall(Panel):
         if self.stream:
             self.voice_speaking=False
             self.audio=queue.Queue(maxsize=60)
-            self.vad=EnergyVAD(hangover_ms=300,max_utterance_s=16)
+            self.vad=new_vad()
         self.edit.hide()
         self.line.clear()
-        if self.live_enabled or self.observing:self.dispatch_live(text)
-        else:self.command(text)
+        self.voice_draft=''
+        self.tab(0)
+        self.dispatch_live(text)
 
     def command(self,text):
         words=text.lower().strip(' .,!?')

@@ -90,7 +90,7 @@ def _transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
         for backend,engine in acceleration.whisper_candidates(BIN,HOME,preference):
             if token.is_set():raise InterruptedError
             args = [str(engine/'whisper-cli.exe'), '-m', str(model), '-l', lang, '-nf',
-                    '-f', name, '-otxt', '-nt', '-bs', '1', '-bo', '1', '-t', str(min(6, os.cpu_count() or 2))]
+                    '-f', name, '-otxt', '-nt', '-nc', '-bs', '3', '-bo', '3', '-t', str(min(6, os.cpu_count() or 2))]
             if backend=='CPU':args+=['-ng']
             if speech_prompt(lang):args+=['--prompt',speech_prompt(lang)]
             output=Path(name+'.txt')

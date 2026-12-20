@@ -10,8 +10,9 @@ import urllib.request
 import wave
 
 def prompt(lang):
-    if lang=='uk':return 'Українська мова. Google, YouTube, Jarvis, Freefall, Telegram, Discord, калькулятор, налаштування, курсор.'
-    if lang=='ru':return 'Русский язык. Google, YouTube, Jarvis, Freefall, Telegram, Discord, калькулятор, настройки, курсор.'
+    # Short neutral context rather than a list that can be hallucinated as speech.
+    if lang=='uk':return 'Розмова українською мовою.'
+    if lang=='ru':return 'Разговор на русском языке.'
     return ''
 
 def multipart(pcm,lang):
@@ -80,7 +81,7 @@ class WarmSpeech:
                 route='/'+secrets.token_hex(32)
                 url='http://127.0.0.1:'+str(port)+route
                 args=[str(exe),'--host','127.0.0.1','--port',str(port),'--request-path',route,
-                      '-m',str(model),'-t',str(threads),'-bs','1','-bo','1','-nf','-nt','-nc']
+                      '-m',str(model),'-t',str(threads),'-bs','3','-bo','3','-nf','-nt','-nc']
                 if backend=='CPU':args+=['-ng']
                 try:proc=self.proc=subprocess.Popen(args,cwd=folder,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 except OSError:
