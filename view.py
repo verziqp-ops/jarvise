@@ -1,7 +1,9 @@
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QPropertyAnimation, QEasingCurve, QPoint
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QFont
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QFont, QGuiApplication
+from grounding import physical_to_logical
 from PySide6.QtWidgets import QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QComboBox, QStackedWidget, QScrollArea
 import math
+import os
 
 STYLE = """
 QWidget {color:#302821;font-family:"Segoe UI", "DejaVu Sans";font-size:14px;}
@@ -85,8 +87,25 @@ class Pointer(QWidget):
         self.slide.setEasingCurve(QEasingCurve.InOutCubic)
         self.goal=None
     def place(self,pos):
-        scale=self.screen().devicePixelRatio()
-        dest=QPoint(round(pos[0]/scale)-3,round(pos[1]/scale)-3)
+        screen=self.screen()
+        logical=None
+        if os.name=='nt':
+            try:
+                import win32api
+                info=win32api.GetMonitorInfo(win32api.MonitorFromPoint(tuple(pos),2))
+                device=info['Device'].casefold()
+                target=next((s for s in QGuiApplication.screens() if s.name().casefold()==device),None)
+                if target is None and len(QGuiApplication.screens())==1:target=QGuiApplication.primaryScreen()
+                if target is not None:
+                    rect=target.geometry()
+                    logical=physical_to_logical(pos,info['Monitor'],(rect.x(),rect.y(),rect.width(),rect.height()))
+            except (OSError,ValueError,KeyError,ImportError):pass
+            except Exception:pass
+        if logical is None:
+            scale=screen.devicePixelRatio()
+            rect=screen.geometry()
+            logical=(round(rect.x()+(pos[0]-rect.x())/scale),round(rect.y()+(pos[1]-rect.y())/scale))
+        dest=QPoint(logical[0]-3,logical[1]-3)
         if self.goal==dest and self.isVisible():return
         self.slide.stop()
         if self.goal is None:

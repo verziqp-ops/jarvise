@@ -124,13 +124,34 @@ def scoped_reader(bound,desktop):
                 if origin!=bound.g.ClientToScreen(hwnd,(0,0)) or tuple(bound.size())!=tuple(size):return []
                 return rows
             if desktop is None:return []
-            hwnd=desktop.win.GetForegroundWindow()
-            pid=desktop.pid(hwnd)
-            if pid==os.getpid() or tuple(desktop.size)!=tuple(size):return []
-            rows=inspect_window(hwnd,pid,(0,0),size,cancel)
-            if desktop.win.GetForegroundWindow()!=hwnd or desktop.pid(hwnd)!=pid:return []
-            # Do not trust geometry from covered windows.
-            return [r for r in rows if desktop.pid(desktop.win.WindowFromPoint(tuple(r['point'])))==pid]
+            if tuple(desktop.size)!=tuple(size):return []
+            # Whole-screen scope includes visible taskbar controls, even
+            # when Jarvis itself has the text composer in the foreground.
+            g=desktop.win
+            fg=g.GetForegroundWindow()
+            roots=[]
+            try:
+                taskbar=g.FindWindow('Shell_TrayWnd',None)
+                if taskbar:roots.append(taskbar)
+            except Exception:pass
+            if fg and fg not in roots:roots.append(fg)
+            result=[]
+            for hwnd in roots:
+                if cancel.is_set():return []
+                try:
+                    pid=desktop.pid(hwnd)
+                    if pid==os.getpid() or not g.IsWindowVisible(hwnd):continue
+                    rows=inspect_window(hwnd,pid,(0,0),size,cancel,timeout=2.5)
+                    if not g.IsWindow(hwnd) or desktop.pid(hwnd)!=pid:continue
+                    if hwnd==fg and g.GetForegroundWindow()!=hwnd:continue
+                    # Ignore elements covered by another window, including
+                    # Jarvis itself; never expand beyond visible primary screen.
+                    root=g.GetAncestor(hwnd,2)
+                    for r in rows:
+                        hit=g.WindowFromPoint(tuple(r['point']))
+                        if desktop.pid(hit)==pid and g.GetAncestor(hit,2)==root:result.append(r)
+                except Exception:continue
+            return result[:40]
         except Exception:return []
     return read
 

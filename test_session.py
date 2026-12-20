@@ -554,3 +554,52 @@ class TestUnifiedVisualGoal(unittest.TestCase):
         self.assertNotIn('step',events)
         self.assertEqual(result.status,'asked')
         self.assertEqual(agent.history,[])
+
+
+class TestGrounding(unittest.TestCase):
+    def test_crop_coordinates_edges_and_dpi(self):
+        from grounding import crop_box,checked_crop,physical_to_logical
+        box=crop_box((990,590),(1000,600))
+        self.assertEqual(box,(488,216,1000,600))
+        self.assertEqual(checked_crop('{"match":true,"point":[500,500]}',box),(744,408))
+        for value in ('{"match":false,"point":[500,500]}','{"match":true,"point":[-1,500]}','{"match":true,"point":[true,500]}','{"match":true,"point":[500,500],"extra":1}'):
+            self.assertIsNone(checked_crop(value,box))
+        self.assertEqual(physical_to_logical((900,600),(0,0,1920,1080),(0,0,1280,720)),(600,400))
+        self.assertEqual(physical_to_logical((-900,600),(-1920,0,0,1080),(-1920,0,1280,720)),(-1240,400))
+    def test_named_ui_candidate_and_crop_refinement(self):
+        from planner import FullPlanner
+        from PIL import Image
+        import io
+        calls=[]
+        class Model:
+            def visual_step(self,*args):return '{"action":"click","point":[430,950],"target":"Browser"}'
+            def refine_target(self,*args):
+                calls.append(args)
+                self_size=Image.open(io.BytesIO(args[4])).size
+                if self_size!=(512,384):raise AssertionError(self_size)
+                return '{"match":true,"point":[500,950]}'
+        agent=FullPlanner(Model(),'Open browser','uk',True,lambda:Image.new('RGB',(1600,900),'white'),
+            ui_read=lambda *args:[dict(name='Browser',point=(900,875),type='Button')],unified=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,step=agent.outbox.get(timeout=20)
+        self.assertEqual(kind,'step',repr(step))
+        self.assertEqual(step[0],'click')
+        self.assertAlmostEqual(step[1][0],900,delta=3)
+        self.assertAlmostEqual(step[1][1],880,delta=3)
+        self.assertEqual(agent.target_label,'Browser')
+        self.assertEqual(len(calls),1)
+        self.assertEqual(agent.history,[])
+        agent.stop()
+        agent.outbox.get(timeout=15)
+    def test_unverified_target_never_posts_step(self):
+        from planner import FullPlanner
+        class Model:
+            def visual_step(self,*args):return '{"action":"click","point":[500,500],"target":"Missing icon"}'
+            def refine_target(self,*args):return '{"match":false,"point":null}'
+        agent=FullPlanner(Model(),'Open browser','uk',True,lambda:Image.new('RGB',(800,600),'white'),unified=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,result=agent.outbox.get(timeout=20)
+        self.assertEqual(kind,'finished',repr(result))
+        self.assertEqual(agent.history,[])

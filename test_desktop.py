@@ -272,3 +272,15 @@ class TestColloquialWindowIntent(unittest.TestCase):
         Freefall.plan_unrecognized(ui)
         ui.think.assert_called_once_with('Незнайома фраза','task')
         self.assertEqual(ui.plan_unknown_text,'')
+
+
+class TestNamedGrounding(unittest.TestCase):
+    def test_label_not_a_launch_command(self):
+        from planner import model_line
+        from grounding import unique_center
+        self.assertEqual(model_line('{"action":"click","point":[500,500],"target":"Browser"}'),'click 500 500')
+        self.assertIsNone(model_line('{"action":"click","point":[500,500],"target":""}'))
+        self.assertIsNone(model_line('{"action":"open","point":[500,500],"target":"Browser"}'))
+        rows=[dict(name='Browser',point=(900,800)),dict(name='Music',point=(700,800))]
+        self.assertEqual(unique_center(rows,'Browser'),(900,800))
+        self.assertIsNone(unique_center(rows+[dict(name='Browser',point=(300,400))],'Browser'))

@@ -1415,6 +1415,9 @@ class Freefall(Panel):
         action={'enter':self.t('Enter · перейти за адресою / пошук','Enter · перейти по адресу / поиск'),'drag':self.t('Перетягування','Перетаскивание'),'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
         if op=='type':action+=': '+repr(self.pending_text)
         if op=='drag':action+=f' · {p} → {self.pending_text}'
+        if kind=='task' and op in ('click','double') and self.agent:
+            label=getattr(self.agent,'target_label','')
+            if label:action+=' · '+label[:96]
         if kind=='repeat':
             self.say(action+' · '+self.t('Повторювати раз на секунду? Перевір ціль. Не використовуй для покупок, видалень чи переказів. Esc — стоп.','Повторять раз в секунду? Проверь цель. Не используй для покупок, удаления или переводов. Esc — стоп.'))
         else:self.say(action+' · '+self.t('Перевір стрілку. Скажи «підтверджую» або «стоп».','Проверь стрелку. Скажи «подтверждаю» или «стоп».'))
