@@ -23,7 +23,7 @@ FILES = [
 HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 TURBO = [('ggml-large-v3-turbo-q5_0.bin',574041195,'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2')]
 
-def transcribe(pcm, lang, turbo=False):
+def transcribe(pcm, lang, turbo=False, cancelled=None):
     with tempfile.TemporaryDirectory(dir=HOME/'Temp') as td:
         name = str(Path(td)/'mic.wav')
         with wave.open(name, 'wb') as wav:
@@ -33,8 +33,22 @@ def transcribe(pcm, lang, turbo=False):
         model = HOME/'Models'/TURBO[0][0] if turbo and ready(TURBO) else engine/'small.bin'
         args = [str(engine/'whisper-cli.exe'), '-m', str(model), '-l', lang, '-nf',
                 '-f', name, '-otxt', '-nt', '-bs', '1', '-bo', '1', '-t', str(min(6, os.cpu_count() or 2))]
-        subprocess.run(args, check=True, timeout=90, cwd=engine, creationflags=HIDDEN,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if cancelled is None:
+            subprocess.run(args, check=True, timeout=90, cwd=engine, creationflags=HIDDEN,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            if cancelled.is_set():raise InterruptedError
+            proc=subprocess.Popen(args,cwd=engine,creationflags=HIDDEN,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            try:
+                deadline=time.monotonic()+90
+                while proc.poll() is None:
+                    if cancelled.wait(.05):raise InterruptedError
+                    if time.monotonic()>deadline:raise TimeoutError('speech')
+                if proc.returncode:raise subprocess.CalledProcessError(proc.returncode,args)
+                if cancelled.is_set():raise InterruptedError
+            finally:
+                if proc.poll() is None:proc.kill()
+                proc.wait()
         return Path(name+'.txt').read_text(encoding='utf-8-sig').strip()
 
 def ready(files=FILES):

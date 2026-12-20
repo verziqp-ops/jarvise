@@ -129,5 +129,6 @@ class Agent(LocalDecider):
         def runner():
             try: self.outbox.put(('finished',asyncio.run(self.run())))
             except Exception as e:self.outbox.put(('error',e))
-        threading.Thread(target=runner,daemon=True).start()
+        self.thread=threading.Thread(target=runner,daemon=True)
+        self.thread.start()
         return self

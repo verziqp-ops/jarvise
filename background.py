@@ -14,10 +14,11 @@ def windows():
     import win32gui as g, win32process as p
     found=[]
     def add(hwnd,_):
-        if g.IsWindowVisible(hwnd) and not g.IsIconic(hwnd) and g.GetWindowText(hwnd).strip():
+        if g.IsWindowVisible(hwnd) and g.GetWindowText(hwnd).strip():
             tid,pid=p.GetWindowThreadProcessId(hwnd)
-            if pid!=os.getpid() and g.GetClassName(hwnd) not in ('CASCADIA_HOSTING_WINDOW_CLASS','ConsoleWindowClass','ApplicationFrameWindow'):
-                found.append((g.GetWindowText(hwnd)[:65],(hwnd,pid,tid)))
+            if pid!=os.getpid():
+                suffix=' [minimized]' if g.IsIconic(hwnd) else ''
+                found.append((g.GetWindowText(hwnd)[:65]+suffix,(hwnd,pid,tid)))
         return True
     g.EnumWindows(add,None)
     return found

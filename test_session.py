@@ -52,3 +52,34 @@ class TestSession(unittest.TestCase):
         p.slide.setCurrentTime(p.slide.duration())
         self.assertEqual(p.pos(),p.goal)
         p.close()
+
+class TestLiveActions(unittest.TestCase):
+    def test_repeat_cadence_pause_stop(self):
+        from live_actions import RepeatAction
+        actions=[]
+        a=RepeatAction('click',(10,20),123,None,None,10)
+        verify=lambda:actions.append('verified')
+        send=lambda:actions.append('clicked')
+        self.assertFalse(a.tick(10.9,False,verify,send))
+        self.assertFalse(a.tick(11,True,verify,send))
+        self.assertTrue(a.tick(50,False,verify,send))
+        self.assertFalse(a.tick(50.1,False,verify,send))
+        a.stop()
+        self.assertFalse(a.tick(99,False,verify,send))
+        self.assertEqual(actions,['verified','clicked'])
+
+    def test_target_failure_stops_before_action(self):
+        from live_actions import RepeatAction
+        a=RepeatAction('down',(3,4),1,None,None,0)
+        def fail():raise ValueError('target')
+        with self.assertRaises(ValueError):
+            a.tick(1,False,fail,lambda:self.fail('sent after failed verification'))
+        self.assertTrue(a.stopped)
+        self.assertFalse(a.tick(2,False,lambda:None,lambda:self.fail('sent after stop')))
+
+    def test_voice_stop_and_repeat(self):
+        from live_actions import is_stop,repeat_text
+        for s in ('Стоп!','зупинися','остановись','stop'):
+            self.assertTrue(is_stop(s))
+        self.assertFalse(is_stop('не стоп'))
+        self.assertEqual(repeat_text('Натискай кнопку x2'),'натисни кнопку x2')
