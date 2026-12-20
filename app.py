@@ -21,7 +21,7 @@ from listener import route, release_idle
 from context_memory import ContextMemory
 from natural_intent import validate_intent
 from voice_review import new_vad, needs_review
-from visual_task import task_kind
+from visual_task import task_kind, whole_desktop_goal
 from uia_read import scoped_reader, match_point
 import updates
 import key_store
@@ -54,6 +54,7 @@ class Freefall(Panel):
         self.last_voice_text=''
         self.voice_draft=''
         self.intent_text=''
+        self.plan_unknown_text=''
         self.realtime_connected=False
         self.gemini_key=''
         self.key_path=brain.HOME/'gemini-key.dpapi'
@@ -147,6 +148,7 @@ class Freefall(Panel):
         self.refresh.clicked.connect(self.refresh_targets)
         self.target.activated.connect(self.bind)
         self.send.clicked.connect(self.send_text)
+        self.plan_unknown.clicked.connect(self.plan_unrecognized)
         self.line.returnPressed.connect(self.send_text)
         self.toggle.clicked.connect(self.listen)
         self.download.clicked.connect(self.download_model)
@@ -198,6 +200,7 @@ class Freefall(Panel):
         self.composer_title.setText(t('ТЕКСТОВА КОМАНДА · ENTER','ТЕКСТОВАЯ КОМАНДА · ENTER'))
         self.voice_review_labels()
         self.visual_labels()
+        self.plan_unknown.setText(t('Планувати на екрані','Планировать на экране'))
         self.langtitle.setText(t('МОВА ГОЛОСУ Й ТЕКСТУ','ЯЗЫК ГОЛОСА И ТЕКСТА'))
         self.mictitle.setText(t('МІКРОФОН','МИКРОФОН'))
         self.device.setItemText(0,t('Типовий пристрій Windows','По умолчанию в Windows'))
@@ -741,6 +744,8 @@ class Freefall(Panel):
 
     def abort(self,*_,keep_mic=False):
         was_realtime=self.realtime_audio is not None
+        self.plan_unknown_text=''
+        self.plan_unknown.hide()
         self.realtime_audio=None
         self.realtime_connected=False
         if was_realtime:
@@ -1021,7 +1026,12 @@ class Freefall(Panel):
                     finally:self.authorizing=False
                     if ok:self.think(text,'task')
                     else:self.say(self.t('Не запускаю завдання.','Не запускаю задачу.'))
-                else:self.say(self.t('Уточни, що саме зробити або про що запитуєш.','Уточни, что именно сделать или о чём спрашиваешь.'))
+                else:
+                    if self.visual_tasks.isChecked():
+                        self.say(self.t('Не визначив намір. Якщо це завдання для ПК, натисни «Планувати на екрані» — без готового сценарію.','Не определил намерение. Если это задача для ПК, нажми «Планировать на экране» — без готового сценария.'))
+                        self.plan_unknown_text=text
+                        self.plan_unknown.show()
+                    else:self.say(self.t('Уточни, що саме зробити або про що запитуєш.','Уточни, что именно сделать или о чём спрашиваешь.'))
             elif kind=='answer':
                 self.memory.record(self.memory_scope,'answer',self.query.text(),result,'answer')
                 self.say(result)
@@ -1046,6 +1056,13 @@ class Freefall(Panel):
             try:
                 (brain.HOME/'last-action-error.txt').write_text(detail,encoding='utf8')
             except OSError:pass
+
+    def plan_unrecognized(self,*_):
+        text=self.plan_unknown_text
+        if not text or self.busy or self.agent or self.pending or self.realtime_audio is not None or self.retired or self.repeat_action:return
+        self.plan_unknown_text=''
+        self.plan_unknown.hide()
+        self.think(text,'task')
 
     def send_text(self):
         if self.realtime_audio is not None or not self.line.text().strip():return
@@ -1094,6 +1111,8 @@ class Freefall(Panel):
                 return
         self.repeat_requested=False
         self.browser_typed_target=None
+        self.plan_unknown_text=''
+        self.plan_unknown.hide()
         self.active_task=text[:400]
         self.memory_scope=self.scope()
         self.listener_note.clear()
@@ -1260,6 +1279,9 @@ class Freefall(Panel):
             self.tab(1)
             return
         if kind=='task':
+            if self.secondary and whole_desktop_goal(control.normalize_voice(text)):
+                self.say(self.t('Зрозумів: дія з усіма вікнами. Для системного робочого столу вибери основний курсор у налаштуваннях. Я не перемикатиму його сам.','Понял: действие со всеми окнами. Для системного рабочего стола выбери основной курсор в настройках. Я не буду переключать его сам.'))
+                return
             self.busy=True
             self.say(self.t('Планую перший крок…','Планирую первый шаг…'))
             self.set_status('FREEFALL   /   QWEN3-VL')

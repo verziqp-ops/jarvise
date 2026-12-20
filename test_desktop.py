@@ -242,3 +242,33 @@ class TestWindowTaskRouting(unittest.TestCase):
         for text in ('зверни вікна всі','згорни всі вікна','сверни окна все'):
             self.assertEqual(task_kind(text,[]),'task')
         self.assertEqual(task_kind('як згорнути всі вікна',[]),'answer')
+
+
+class TestColloquialWindowIntent(unittest.TestCase):
+    def test_word_order_and_scope(self):
+        from visual_task import task_kind,whole_desktop_goal
+        for text in ('зверни вікна всі','згорни усі вікна','сверни все окна','мінімізуй вікна','minimize all windows'):
+            self.assertEqual(task_kind(text,[]),'task',text)
+        for text in ('зверни вікна всі','згорни усі вікна','minimize all windows'):
+            self.assertTrue(whole_desktop_goal(text),text)
+        self.assertFalse(whole_desktop_goal('згорни вікно'))
+        self.assertEqual(task_kind('як згорнути всі вікна',[]),'answer')
+        self.assertIsNone(task_kind('не згортай вікна',[]))
+    def test_scope_warning_does_not_switch_or_act(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(bot=Mock(),secondary=True,bound=object(),say=Mock(),t=lambda a,b:a)
+        ui.bot.ready.return_value=True
+        Freefall.think(ui,'зверни вікна всі','task')
+        self.assertIn('основний курсор',ui.say.call_args.args[0])
+        self.assertTrue(ui.secondary)
+    def test_explicit_plan_fallback(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(plan_unknown_text='Незнайома фраза',busy=False,agent=None,pending=None,
+            realtime_audio=None,retired=[],repeat_action=None,plan_unknown=Mock(),think=Mock())
+        Freefall.plan_unrecognized(ui)
+        ui.think.assert_called_once_with('Незнайома фраза','task')
+        self.assertEqual(ui.plan_unknown_text,'')
