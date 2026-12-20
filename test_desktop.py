@@ -209,3 +209,18 @@ class TestCloudSettings(unittest.TestCase):
             save(p,key)
             self.assertNotIn(key.encode(),p.read_bytes())
             self.assertEqual(load(p),key)
+
+
+class TestVisualTasks(unittest.TestCase):
+    def test_open_is_goal_not_direct_launch(self):
+        from visual_task import task_kind,path_points
+        self.assertEqual(task_kind('відкрий гугл',control.parse('відкрий гугл')),'task')
+        self.assertEqual(task_kind('відкрий 2 фото',[]),'task')
+        self.assertEqual(task_kind('відсортуй робочий стіл',[]),'task')
+        self.assertEqual(task_kind('як відкрити гугл',[]),'answer')
+        self.assertEqual(path_points((0,0),(120,60))[-1],(120,60))
+    def test_optional_model_files(self):
+        import brain
+        self.assertEqual(len(brain.model_files('4b')),2)
+        self.assertEqual(sum(x[1] for x in brain.model_files('4b')),2951255968)
+        self.assertNotEqual(brain.model_files('2b'),brain.model_files('4b'))

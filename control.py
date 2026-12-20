@@ -8,6 +8,7 @@ from urllib.parse import quote_plus
 
 from freefall import instant, commands
 from natural_intent import normalize
+from visual_task import path_points
 from freefall.act.events import OSEvent
 from freefall.act.mapping import Mapping
 
@@ -180,9 +181,67 @@ class Desktop:
     def pointer(self):
         return self.win.GetCursorPos()
 
+    def focused_edit(self):
+        import win32process
+        from background import Bound
+        h=self.win.GetForegroundWindow()
+        tid,pid=win32process.GetWindowThreadProcessId(h)
+        if pid==os.getpid():raise ValueError('focus is Jarvis')
+        b=Bound((h,pid,tid))
+        focus,pos=b.focused_edit()
+        return (h,pid,tid,focus),b.g.ClientToScreen(h,pos)
+
+    def typing(self,text,cancelled,expected):
+        from background import Bound
+        from context_memory import clean
+        if not clean(text,400):raise ValueError('sensitive text')
+        if self.focused_edit()[0]!=expected:raise ValueError('focus changed')
+        h,pid,tid,focus=expected
+        Bound((h,pid,tid)).typing(text,cancelled,expected=focus)
+
+    def drag_target(self,start,end):
+        # No cross-window drop or hidden target. The whole path must stay in
+        # the same top-level window and process, with both endpoints stable.
+        h,pid=self.target(start)
+        q,qpid=self.target(end)
+        root=self.win.GetAncestor(h,2)
+        if not root or qpid!=pid or self.win.GetAncestor(q,2)!=root:raise ValueError('drag crosses window')
+        for p in path_points(start,end):
+            child,cpid=self.target(p)
+            if cpid!=pid or self.win.GetAncestor(child,2)!=root:raise ValueError('drag path crosses window')
+        return h,q,root,pid
+
+    def move_visible(self,pos):
+        import win32api
+        for p in path_points(self.pointer(),pos,6):
+            if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
+            self.move(p)
+            time.sleep(.015)
+
+    def drag(self,start,end,expected,cancelled):
+        import win32api
+        if self.drag_target(start,end)!=expected or cancelled.is_set():raise ValueError('drag target changed')
+        if win32api.GetAsyncKeyState(1)&0x8000:raise ValueError('mouse already held')
+        self.move_visible(start)
+        if self.drag_target(start,end)!=expected or cancelled.is_set() or win32api.GetAsyncKeyState(27)&0x8000:raise ValueError('drag target changed')
+        self.os.post(OSEvent('mouse_down',*start))
+        try:
+            previous=start
+            for p in path_points(start,end):
+                if cancelled.is_set() or win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
+                if max(abs(x-y) for x,y in zip(self.pointer(),previous))>5:raise InterruptedError('manual mouse movement')
+                child,pid=self.target(p)
+                if pid!=expected[3] or self.win.GetAncestor(child,2)!=expected[2]:raise ValueError('drag path changed')
+                self.os.post(OSEvent('mouse_drag',*p))
+                previous=p
+                time.sleep(.018)
+        finally:self.os.post(OSEvent('mouse_up'))
+
     def mouse(self,kind,n,pos,target):
         if self.target(pos)!=target:
             raise ValueError('changed')
+        self.move_visible(pos)
+        if self.target(pos)!=target:raise ValueError('changed after move')
         if kind=='scroll':
             self.os.post(OSEvent('scroll',*pos,dy=n))
         else:

@@ -21,6 +21,7 @@ from listener import route, release_idle
 from context_memory import ContextMemory
 from natural_intent import validate_intent
 from voice_review import new_vad, needs_review
+from visual_task import task_kind
 from uia_read import scoped_reader, match_point
 import updates
 import key_store
@@ -91,6 +92,9 @@ class Freefall(Panel):
         self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True))
         self.memory_toggle.setChecked(self.memory.enabled)
         self.voice_review.setChecked(options.get('voice_review',True))
+        self.visual_tasks.setChecked(options.get('visual_tasks',True))
+        self.qwen.setCurrentIndex(int(options.get('qwen','2b')=='4b'))
+        self.bot.variant=self.qwen.currentData()
         self.language.setCurrentIndex(int(options.get('language')=='ru'))
         self.gpu.setCurrentIndex(int(options.get('gpu','auto')=='cpu'))
         self.bot.preference=self.gpu.currentData()
@@ -132,6 +136,8 @@ class Freefall(Panel):
         self.cuda_download.clicked.connect(self.download_cuda)
         self.memory_toggle.toggled.connect(self.change_memory)
         self.voice_review.toggled.connect(self.change_voice_review)
+        self.visual_tasks.toggled.connect(self.change_visual_tasks)
+        self.qwen.currentIndexChanged.connect(self.changed)
         self.memory_edit.clicked.connect(self.edit_memory)
         self.memory_clear.clicked.connect(self.clear_memory)
         self.device.currentIndexChanged.connect(self.changed)
@@ -163,12 +169,13 @@ class Freefall(Panel):
     def changed(self,*_,secondary=None):
         self.abort()
         self.bot.preference=self.gpu.currentData()
+        self.bot.variant=self.qwen.currentData()
         if secondary is not None: self.secondary=secondary
         self.translate()
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -189,6 +196,7 @@ class Freefall(Panel):
         self.send.setToolTip(t('Надіслати · Enter','Отправить · Enter'))
         self.composer_title.setText(t('ТЕКСТОВА КОМАНДА · ENTER','ТЕКСТОВАЯ КОМАНДА · ENTER'))
         self.voice_review_labels()
+        self.visual_labels()
         self.langtitle.setText(t('МОВА ГОЛОСУ Й ТЕКСТУ','ЯЗЫК ГОЛОСА И ТЕКСТА'))
         self.mictitle.setText(t('МІКРОФОН','МИКРОФОН'))
         self.device.setItemText(0,t('Типовий пристрій Windows','По умолчанию в Windows'))
@@ -320,11 +328,13 @@ class Freefall(Panel):
 
     def model_state(self):
         if self.downloading: return
-        ok=brain.ready()
+        ok=self.bot.ready()
         speech=(brain.BIN/'speech'/'small.bin').is_file()
         self.modelnote.setText(self.t('Whisper: вбудований голос готовий.','Whisper: встроенный голос готов.') if speech else self.t('Whisper: модель відсутня. Перевстанови EXE.','Whisper: модель отсутствует. Переустанови EXE.'))
         self.modelnote.setText(self.modelnote.text()+'\n'+(self.t('Qwen: встановлено, складні завдання доступні.','Qwen: установлено, сложные задачи доступны.') if ok else self.t('Qwen: не встановлено. Потрібен для екрана і складних завдань.','Qwen: не установлен. Нужен для экрана и сложных задач.')))
-        self.download.setText(self.t('Встановлено','Установлено') if ok else self.t('Встановити Qwen · 2,28 ГБ','Установить Qwen · 2,28 ГБ'))
+        size='2,95 ГБ' if self.bot.variant=='4b' else '2,28 ГБ'
+        self.download.setText(self.t('Встановлено','Установлено') if ok else self.t('Встановити Qwen · ','Установить Qwen · ')+size)
+        self.qwen.setEnabled(True)
         self.download.setEnabled(not ok)
         self.turbo.setEnabled(True)
         self.cuda_download.setEnabled(not brain.acceleration.cuda_ready(brain.HOME) and (self.preview or brain.acceleration.nvidia_available()))
@@ -420,6 +430,19 @@ class Freefall(Panel):
         self.voice_review.setText(self.t('Перевіряти голосові команди','Проверять голосовые команды')+(' · ON' if on else ' · OFF'))
         self.voice_review_note.setText(self.t('Увімкнено: перевір текст і натисни Enter. Стоп і статус працюють одразу.','Включено: проверь текст и нажми Enter. Стоп и статус работают сразу.') if on else self.t('Вимкнено: чіткі команди виконуються одразу. Незрозумілі — потребують уточнення.','Выключено: понятные команды выполняются сразу. Непонятные — требуют уточнения.'))
 
+    def visual_labels(self):
+        self.visual_tasks.setText(self.t('ШІ керує курсором','ИИ управляет курсором')+(' · ON' if self.visual_tasks.isChecked() else ' · OFF'))
+        self.visual_note.setText(self.t('ON: ШІ сам планує дії на екрані. OFF: швидкі готові команди.','ON: ИИ сам планирует действия на экране. OFF: быстрые готовые команды.'))
+
+    def change_visual_tasks(self,on):
+        self.visual_labels()
+        if not self.preview:
+            try:
+                settings=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
+                settings['visual_tasks']=bool(on)
+                self.cfg.write_text(json.dumps(settings),'utf8')
+            except (OSError,ValueError,TypeError):pass
+
     def change_voice_review(self,on):
         self.voice_review_labels()
         if not self.preview:
@@ -460,6 +483,8 @@ class Freefall(Panel):
 
     def download_model(self,turbo=False):
         if self.downloading:return
+        variant=self.bot.variant
+        self.qwen.setEnabled(False)
         self.downloading=True
         self.cuda_download.setEnabled(False)
         self.download.setEnabled(False)
@@ -467,7 +492,7 @@ class Freefall(Panel):
         self.modelnote.setText(('Whisper Turbo' if turbo else 'Qwen3-VL')+'   ·   0%')
         def task():
             try:
-                brain.install(self.progress.emit,self.closed,turbo)
+                brain.install(self.progress.emit,self.closed,turbo,variant)
                 self.result.emit(None,'download','turbo' if turbo else True)
             except Exception:
                 self.result.emit(None,'download',False)
@@ -512,7 +537,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -567,10 +592,10 @@ class Freefall(Panel):
             self.stop_screen()
             self.screen_note.setText(self.t('Спочатку вибери доступне вікно.','Сначала выбери доступное окно.'))
             return
-        if not brain.ready():
+        if not self.bot.ready():
             self.stop_screen(uncheck=False)
             self.screen_problem='model missing'
-            self.screen_note.setText(self.t('Очікую Qwen. Встанови модель у налаштуваннях (2,28 ГБ).','Ожидаю Qwen. Установи модель в настройках (2,28 ГБ).'))
+            self.screen_note.setText(self.t('Очікую Qwen. Встанови вибрану модель у налаштуваннях.','Ожидаю Qwen. Установи выбранную модель в настройках.'))
             self.update_mode_status()
             return
         self.stop_screen(uncheck=False)
@@ -663,7 +688,7 @@ class Freefall(Panel):
             self.say(self.t('Realtime: вибери конкретне вікно в налаштуваннях.','Realtime: выбери конкретное окно в настройках.'))
             self.tab(1)
             return
-        if not brain.ready():
+        if not self.bot.ready():
             self.say(self.t('Спочатку встанови локальну Qwen для планувальника.','Сначала установи локальную Qwen для планировщика.'))
             self.tab(1)
             return
@@ -946,7 +971,7 @@ class Freefall(Panel):
                 self.turbo.setChecked(True)
                 self.changed()
             self.model_state()
-            if result and self.screen_mode.isChecked() and not self.screen_feed and brain.ready():self.change_screen(True)
+            if result and self.screen_mode.isChecked() and not self.screen_feed and self.bot.ready():self.change_screen(True)
             if not result: self.modelnote.setText(self.t('Перевір мережу та місце на E: і повтори.','Проверь сеть и место на E: и повтори.'))
             return
         if token is not self.cancel or token.is_set():return
@@ -1081,6 +1106,16 @@ class Freefall(Panel):
                 self.original(text)
                 return
             actions=control.parse(text)
+            if self.visual_tasks.isChecked():
+                visual=task_kind(control.normalize_voice(text),actions)
+                if visual:
+                    self.think(text,visual)
+                    return
+                if control.spoken_question(text):self.think(text,'answer')
+                else:
+                    self.intent_text=text
+                    self.think(text,'intent')
+                return
             # Preserve native private browser routing; general complex tasks
             # use the local planner without expanding the capture/input scope.
             if self.secondary and isinstance(self.bound,background.Bound) and (
@@ -1179,7 +1214,7 @@ class Freefall(Panel):
     def original(self,text,mode=None):
         from PySide6.QtWidgets import QMessageBox
         mode=mode or ['','guide','dry-run','background'][self.engine.currentIndex()]
-        if not brain.ready() or ((self.secondary or mode=='background') and not isinstance(self.bound,background.Bound)):
+        if not self.bot.ready() or ((self.secondary or mode=='background') and not isinstance(self.bound,background.Bound)):
             self.tab(1)
             self.modelnote.setText(self.t('Потрібна Qwen. Для фону вибери додатковий курсор і вікно.','Нужна Qwen. Для фона выбери второй курсор и окно.'))
             return
@@ -1215,7 +1250,7 @@ class Freefall(Panel):
             else:self.say(value)
 
     def think(self,text,kind):
-        if kind not in ('locate','point') and not brain.ready():
+        if kind not in ('locate','point') and not self.bot.ready():
             self.tab(1)
             self.modelnote.setText(self.t('Для цього запиту завантаж Qwen3-VL.','Для этого запроса загрузи Qwen3-VL.'))
             return
@@ -1227,8 +1262,8 @@ class Freefall(Panel):
             self.say(self.t('Планую перший крок…','Планирую первый шаг…'))
             self.set_status('FREEFALL   /   QWEN3-VL')
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab,
-                focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else None,
-                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop)).start()
+                focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
+                memory=self.memory.prompt(self.scope()),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary).start()
             return
         self.shot=None
         if kind=='intent':
@@ -1261,7 +1296,7 @@ class Freefall(Panel):
                 p=match_point(rows,request)
                 if p is not None:
                     return json.dumps(dict(point=[min(1000,round(1000*p[0]/max(1,size[0]-1))),min(1000,round(1000*p[1]/max(1,size[1]-1)))],source='Windows UIA'))
-                if not brain.ready():raise ValueError('UI Automation: no unique match; install Qwen for visual search')
+                if not self.bot.ready():raise ValueError('UI Automation: no unique match; install Qwen for visual search')
                 return self.bot.ask(text,lang,image,True,token,history)
             self.work(kind,locate)
         else:self.work(kind,lambda token:self.bot.ask(text,lang,image,mode,token,history))
@@ -1316,8 +1351,9 @@ class Freefall(Panel):
         self.pending_text=None
         if kind in ('task','repeat','virtual'):
             op,p,self.shot=result[:3]
-            if op=='type':
-                if kind!='task' or not self.bound or len(result)!=4:raise ValueError('unsupported typing scope')
+            if op in ('type','drag'):
+                if kind!='task' or len(result)!=4:raise ValueError('unsupported extra step')
+                if op=='drag' and self.secondary:raise ValueError('drag requires primary cursor')
                 self.pending_text=result[3]
         else:
             op='click'
@@ -1326,6 +1362,7 @@ class Freefall(Panel):
             if kind=='locate' and self.repeat_requested:kind='repeat'
         self.repeat_requested=False
         self.verify(p)
+        if op=='drag':self.verify(self.pending_text)
         self.native_pointer=False
         if self.bound:
             if op=='type':
@@ -1336,17 +1373,21 @@ class Freefall(Panel):
                 point=self.bound.shift(p)
                 target=self.bound.child()
         else:
-            if op=='type':raise ValueError('typing needs a selected window')
             point=p
-            target=self.desktop.target(p)
+            if op=='type':
+                target,focus_pos=self.desktop.focused_edit()
+                if p!=focus_pos:raise StaleTarget('focused field moved')
+            elif op=='drag':target=self.desktop.drag_target(p,self.pending_text)
+            else:target=self.desktop.target(p)
         self.cursor.place(point)
         if kind=='point':
             self.shot=None
             self.say(self.t('Позначив місце стрілкою.','Отметил место стрелкой.'))
             return
         self.pending=(time.monotonic()+25,p,target,kind,op)
-        action={'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
+        action={'drag':self.t('Перетягування','Перетаскивание'),'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
         if op=='type':action+=': '+repr(self.pending_text)
+        if op=='drag':action+=f' · {p} → {self.pending_text}'
         if kind=='repeat':
             self.say(action+' · '+self.t('Повторювати раз на секунду? Перевір ціль. Не використовуй для покупок, видалень чи переказів. Esc — стоп.','Повторять раз в секунду? Проверь цель. Не используй для покупок, удаления или переводов. Esc — стоп.'))
         else:self.say(action+' · '+self.t('Перевір стрілку. Скажи «підтверджую» або «стоп».','Проверь стрелку. Скажи «подтверждаю» или «стоп».'))
@@ -1369,6 +1410,11 @@ class Freefall(Panel):
                     else:
                         self.bound.shift(p)
                         if self.bound.child()!=target:raise StaleTarget('window child changed')
+                elif op=='type':
+                    if self.desktop.focused_edit()!=(target,p):raise StaleTarget('focused field changed')
+                elif op=='drag':
+                    self.verify(text)
+                    if self.desktop.drag_target(p,text)!=target:raise StaleTarget('drag target changed')
                 elif self.desktop.target(p)!=target:raise StaleTarget('window target changed')
             except StaleTarget:
                 if kind=='task' and self.agent:
@@ -1378,9 +1424,13 @@ class Freefall(Panel):
             # Do not retry exceptions from mouse(): an input may already have
             # been posted. Only the pre-input checks above permit recovery.
             if op=='type':
-                if not self.bound or not self.agent or not text or not text.isprintable() or len(text)>400:
+                if not self.agent or not text or not text.isprintable() or len(text)>400:
                     raise ValueError('unsupported typing')
-                self.bound.typing(text,self.agent.cancel,expected=target)
+                if self.bound:self.bound.typing(text,self.agent.cancel,expected=target)
+                else:self.desktop.typing(text,self.agent.cancel,expected=target)
+            elif op=='drag':
+                if self.secondary or not self.agent:raise ValueError('unsupported drag')
+                self.desktop.drag(p,text,target,self.agent.cancel)
             else:
                 motion='click' if op in ('click','double') else 'scroll'
                 n={'click':1,'double':2,'down':-3,'up':3}[op]

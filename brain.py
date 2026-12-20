@@ -53,6 +53,14 @@ FILES = [
     ('Qwen3-VL-2B-Instruct-Q8_0.gguf', 1834427296, 'b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39'),
     ('mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf', 445053056, '69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b'),
 ]
+FILES_4B = [
+    ('Qwen3VL-4B-Instruct-Q4_K_M.gguf',2497281664,'66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a'),
+    ('mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf',453974304,'30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d'),
+]
+REV_4B='bdc46888d3da9c4578c765ca9eb9f5a385a64e6c'
+
+def model_files(variant='2b'):return FILES_4B if variant=='4b' else FILES
+
 HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 TURBO = [('ggml-large-v3-turbo-q5_0.bin',574041195,'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2')]
 
@@ -118,9 +126,9 @@ def _transcribe(pcm, lang, turbo=False, cancelled=None, preference='auto'):
 def ready(files=FILES):
     return all((HOME/'Models'/n).is_file() and (HOME/'Models'/n).stat().st_size == size for n,size,_ in files)
 
-def install(progress, cancelled, turbo=False):
+def install(progress, cancelled, turbo=False, variant='2b'):
     directory = HOME/'Models'
-    files=TURBO if turbo else FILES
+    files=TURBO if turbo else model_files(variant)
     for i,(name,size,sha) in enumerate(files):
         final = directory/name
         part = final.with_suffix('.partial')
@@ -129,6 +137,8 @@ def install(progress, cancelled, turbo=False):
                 if hashlib.file_digest(file, 'sha256').hexdigest() == sha:
                     continue
         url = 'https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/'+REV+'/'+name
+        if variant=='4b' and not turbo:
+            url='https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/'+REV_4B+'/'+name
         if turbo:
             url='https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/'+name
         off = part.stat().st_size if part.exists() else 0
@@ -157,11 +167,17 @@ class Brain:
     def __init__(self):
         self.proc = None
         self.preference='auto'
+        self.variant='2b'
         self.backend='idle'
         self.lock = threading.Lock()
         self.start_lock=threading.Lock()
         self.retiring=None
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    @property
+    def model_name(self):return 'Qwen3-VL-4B-Instruct' if self.variant=='4b' else 'Qwen3-VL-2B-Instruct'
+
+    def ready(self):return ready(model_files(self.variant))
 
     def stop(self):
         with self.lock:
@@ -194,7 +210,7 @@ class Brain:
                     port=sock.getsockname()[1]
                 url=f'http://127.0.0.1:{port}'
                 token=secrets.token_hex(24)
-                model,proj=[str(HOME/'Models'/n) for n,_,_ in FILES]
+                model,proj=[str(HOME/'Models'/n) for n,_,_ in model_files(self.variant)]
                 try:
                     with self.lock:
                         if cancelled.is_set():raise InterruptedError
@@ -239,7 +255,7 @@ class Brain:
         from freefall.providers.openai_compatible import OpenAICompatibleProvider
         await asyncio.to_thread(self.start,cancelled)
         if cancelled.is_set():return
-        provider=OpenAICompatibleProvider('Qwen3-VL-2B-Instruct',self.token,self.url+'/v1')
+        provider=OpenAICompatibleProvider(self.model_name,self.token,self.url+'/v1')
         async with aclosing(provider.stream(messages,images=images,max_tokens=200)) as stream:
             async for chunk in stream:
                 if cancelled.is_set():return

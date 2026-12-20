@@ -425,3 +425,27 @@ class TestVoiceReview(unittest.TestCase):
         ui.line.setText.reset_mock()
         Freefall.accept_transcript(ui,'відкрий YouTube')
         ui.line.setText.assert_not_called()
+
+
+class TestVisualPlannerDrag(unittest.TestCase):
+    def test_drag_requires_primary_permission(self):
+        from planner import allowed_line
+        self.assertIsNone(allowed_line('drag 10 20 90 100'))
+        self.assertEqual(allowed_line('drag 10 20 90 100',can_drag=True),'drag 10 20 90 100')
+        self.assertIsNone(allowed_line('drag 10 20 1001 100',can_drag=True))
+        self.assertIsNone(allowed_line('drag 10 20 10 20',can_drag=True))
+    def test_drag_proposal_has_both_points(self):
+        from planner import FullPlanner
+        class Model:
+            async def planner_stream(self,*args):yield 'drag 200 300 700 800\n'
+        agent=FullPlanner(Model(),'Arrange icons','uk',False,lambda:Image.new('RGB',(800,600),'white'),can_drag=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,step=agent.outbox.get(timeout=15)
+        self.assertEqual(kind,'step',repr(step))
+        self.assertEqual(step[0],'drag')
+        self.assertEqual(step[1],(160,180))
+        self.assertEqual(step[3],(560,480))
+        self.assertEqual(agent.history,[])
+        agent.stop()
+        agent.outbox.get(timeout=15)

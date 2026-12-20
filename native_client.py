@@ -18,7 +18,7 @@ class LocalConfig(Config):
         return None
 
 def config(bot,lang):
-    cfg=LocalConfig(provider='openai-compatible:Qwen3-VL-2B-Instruct',decider='local',
+    cfg=LocalConfig(provider='openai-compatible:'+getattr(bot,'model_name','Qwen3-VL-2B-Instruct'),decider='local',
         base_urls={'openai-compatible':bot.url+'/v1'},key_envs={},data_dir=str(brain.HOME),
         runs_dir=str(brain.HOME/'Runs'),stt_language=lang,stt='whisper-local',max_seconds=300,
         max_turns=12,coordinate_space='norm1000',max_edge=1024)
