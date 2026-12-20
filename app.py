@@ -40,7 +40,6 @@ class Freefall(Panel):
         self.history=[]
         self.active_task=''
         self.last_task_status=''
-        self.listener_status=''
         self.status_at=0.0
         self.agent=None
         self.worker=None
@@ -62,7 +61,7 @@ class Freefall(Panel):
         self.repeat_action=None
         self.shot=None
         self.busy=self.downloading=False
-        self.audio=queue.Queue(maxsize=40)
+        self.audio=queue.Queue(maxsize=60)
         self.cancel=threading.Event()
         self.closed=threading.Event()
         self.cfg=brain.HOME/'settings.json'
@@ -422,7 +421,7 @@ class Freefall(Panel):
         notice=self.t('Google отримуватиме голос і зображення вікон процесу ','Google будет получать голос и изображения окон процесса ')+target+'\n'+self.t('Можлива оплата API. Закрий інші вікна цієї програми, приватні дані та вкладки. Режим діє до Esc або завершення сеансу. Дозволити?','Возможна оплата API. Закрой другие окна программы, личные данные и вкладки. Режим работает до Esc или завершения сеанса. Разрешить?')
         if QMessageBox.question(self,'Gemini Realtime Live',notice,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         self.abort()
-        audio=queue.Queue(maxsize=40)
+        audio=queue.Queue(maxsize=60)
         self.realtime_audio=audio
         self.native_active=True
         self.realtime_mode.setText('Realtime Live · STOP')
@@ -502,7 +501,7 @@ class Freefall(Panel):
         self.tab(0)
         try:
             import sounddevice as sd
-            self.audio=queue.Queue(maxsize=40)
+            self.audio=queue.Queue(maxsize=60)
             self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
             def feed(data,frames,stamp,flags):
                 if not self.authorizing and (not self.busy or self.live_enabled or self.observing) and not self.voice_token:
@@ -743,7 +742,7 @@ class Freefall(Panel):
             self.voice_token=None
         if self.stream:
             self.voice_speaking=False
-            self.audio=queue.Queue(maxsize=40)
+            self.audio=queue.Queue(maxsize=60)
             self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
         self.edit.hide()
         self.line.clear()

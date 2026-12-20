@@ -307,3 +307,22 @@ class TestListener(unittest.TestCase):
         self.assertEqual(feed.quiet,5)
         feed.stop()
         self.assertIsNone(feed.changed)
+
+    def test_status_during_active_task_does_not_interrupt(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(busy=True,observing=False,agent=object(),pending=object(),
+            repeat_action=None,replacement=None,retired=[],active_task='Open settings',
+            query=Mock(),last_task_status='',listener_note=Mock(),abort=Mock(),
+            confirm=Mock(),command=Mock(),t=lambda uk,ru:uk)
+        Freefall.dispatch_live(ui,'що робиш?',spoken=True)
+        self.assertIn('Open settings',ui.listener_note.setText.call_args.args[0])
+        self.assertIn('підтвердження',ui.listener_note.setText.call_args.args[0])
+        Freefall.dispatch_live(ui,'відкрий Google',spoken=True)
+        ui.abort.assert_not_called()
+        ui.command.assert_not_called()
+        Freefall.dispatch_live(ui,'підтверджую',spoken=True)
+        ui.confirm.assert_called_once()
+        Freefall.dispatch_live(ui,'стоп',spoken=True)
+        ui.abort.assert_called_once()
