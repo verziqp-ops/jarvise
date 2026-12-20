@@ -106,7 +106,7 @@ class Freefall(Panel):
         except (OSError,ValueError): options={}
         self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True))
         self.memory_toggle.setChecked(self.memory.enabled)
-        self.voice_review.setChecked(options.get('voice_review',True))
+        self.voice_review.setChecked(options.get('voice_review_v2',False))
         self.visual_tasks.setChecked(options.get('visual_tasks',True))
         self.qwen.setCurrentIndex(int(options.get('qwen','2b')=='4b'))
         self.bot.variant=self.qwen.currentData()
@@ -201,7 +201,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -617,7 +617,7 @@ class Freefall(Panel):
     def voice_review_labels(self):
         on=self.voice_review.isChecked()
         self.voice_review.setText(self.t('Перевіряти голосові команди','Проверять голосовые команды')+(' · ON' if on else ' · OFF'))
-        self.voice_review_note.setText(self.t('Увімкнено: перевір текст і натисни Enter. Стоп і статус працюють одразу.','Включено: проверь текст и нажми Enter. Стоп и статус работают сразу.') if on else self.t('Вимкнено: чіткі команди виконуються одразу. Незрозумілі — потребують уточнення.','Выключено: понятные команды выполняются сразу. Непонятные — требуют уточнения.'))
+        self.voice_review_note.setText(self.t('Увімкнено: перевір текст і натисни Enter. Стоп і статус працюють одразу.','Включено: проверь текст и нажми Enter. Стоп и статус работают сразу.') if on else self.t('Вимкнено: після розпізнавання фраза одразу надходить до ШІ без Enter. Погодження важливих дій окреме.','Выключено: после распознавания фраза сразу передаётся ИИ без Enter. Согласование важных действий отдельно.'))
 
     def visual_labels(self):
         self.visual_tasks.setText(self.t('ШІ керує курсором','ИИ управляет курсором')+(' · ON' if self.visual_tasks.isChecked() else ' · OFF'))
@@ -638,6 +638,7 @@ class Freefall(Panel):
             try:
                 settings=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
                 settings['voice_review']=bool(on)
+                settings['voice_review_v2']=bool(on)
                 self.cfg.write_text(json.dumps(settings),'utf8')
             except (OSError,ValueError,TypeError):
                 self.voice_review_note.setText(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
@@ -670,6 +671,7 @@ class Freefall(Panel):
                 self.listener_note.setText(self.t('Твій текст не змінено. Для голосу натисни «Виправити розпізнаний текст».','Твой текст не изменён. Для голоса нажми «Исправить распознанный текст».'))
             self.tab(0)
             return
+        self.listener_note.setText(self.t('Голосову фразу передано асистенту.','Голосовая фраза передана ассистенту.'))
         self.dispatch_live(text,spoken=True)
 
     def download_model(self,turbo=False):
@@ -728,7 +730,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -1599,6 +1601,7 @@ class Freefall(Panel):
             except StaleTarget:self.replan_agent()
             except Exception as exc:self.fault(exc)
             return
+        failure_codes=list(getattr(self.agent,'failure_codes',[]))
         self.agent=None
         self.live_goal=None
         self.clear_pending()
@@ -1616,7 +1619,17 @@ class Freefall(Panel):
         else:
             detail=getattr(result,'error',None) or getattr(result,'summary',None) or result.status
             if 'no permitted planner command' in str(detail):
-                self.say(self.t('Модель не змогла запропонувати допустиму дію після 3 спроб. Нічого нового не виконую. Спробуй уточнити ціль або вибрати 4B.','Модель не смогла предложить допустимое действие после 3 попыток. Ничего нового не выполняю. Уточни цель или выбери 4B.'))
+                reasons={
+                    'target_name_missing':self.t('модель не назвала ціль','модель не назвала цель'),
+                    'target_not_verified':self.t('не підтверджено об’єкт на екрані','объект на экране не подтверждён'),
+                    'repeated_action':self.t('повтор тієї самої дії','повтор того же действия'),
+                    'invalid_or_unavailable_action':self.t('недопустимий формат або дія недоступна для курсора','недопустимый формат или действие недоступно для курсора')}
+                explanation='; '.join(reasons[k] for k in dict.fromkeys(failure_codes) if k in reasons)
+                msg=self.t('Планувальник зупинився після 3 спроб.','Планировщик остановился после 3 попыток.')
+                if explanation:msg+=' '+explanation+'.'
+                if self.secondary and isinstance(self.bound,background.ScreenCursor):
+                    msg+=' '+self.t('У другому курсорі на всьому екрані текстове введення недоступне. Вибери конкретне вікно або основний курсор.','Во втором курсоре на всём экране ввод текста недоступен. Выбери конкретное окно или основной курсор.')
+                self.say(msg)
             else:self.say(self.t('Не вдалося підтвердити результат. ','Не удалось подтвердить результат. ')+str(detail)[:300])
 
     def mark(self,result,kind):

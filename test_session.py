@@ -783,3 +783,21 @@ class TestIdeaSession(unittest.TestCase):
         self.assertEqual(ui.ideas.rows,['відкрити браузер у новому вікні'])
         self.assertEqual(ui.idea_prompt,'')
         ui.command.assert_not_called()
+
+
+class TestAutomaticVoiceDispatch(unittest.TestCase):
+    def test_recognized_voice_dispatches_without_enter(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(busy=False,observing=False,agent=None,pending=None,
+            repeat_action=None,replacement=None,retired=[],last_voice_text='',voice_draft='',
+            voice_raw=Mock(),edit=Mock(),line=Mock(),listener_note=Mock(),tab=Mock(),
+            voice_review=Mock(),visual_tasks=Mock(),dispatch_live=Mock(),t=lambda uk,ru:uk)
+        ui.voice_review.isChecked.return_value=False
+        ui.visual_tasks.isChecked.return_value=True
+        text='Відкрай блокнот і запиши там привіт.'
+        Freefall.accept_transcript(ui,text)
+        ui.dispatch_live.assert_called_once_with(text,spoken=True)
+        ui.line.setText.assert_not_called()
+        self.assertEqual(ui.last_voice_text,text)

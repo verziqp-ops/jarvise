@@ -117,6 +117,7 @@ class FullPlanner(Agent):
         self.target_label=''
         self.planning_seconds=None
         self.planning_calls=0
+        self.failure_codes=[]
         self.window_input=bool(window_input and bound)
         self.can_drag=bool(can_drag and (not bound or self.window_input))
         self.can_enter=bool(can_enter and not bound)
@@ -146,6 +147,7 @@ class FullPlanner(Agent):
         if self.unified:limit+=' Interpret the complete current user utterance yourself. If it is an informational question or conversational message, use say with the answer, without acting. If the request is negative, ambiguous or insufficiently authorized, say a specific clarification, not a command. Never invent a computer task from a conversational statement. For an explicit task choose the next visible action. Do not change cursor mode or capture scope; explain when the current scope cannot accomplish the goal.'
         started=time.monotonic()
         self.planning_calls=0
+        self.failure_codes=[]
         feedback='; '.join(self.recovery.notes)
         if self.window_input:limit+=' Selected window: click X Y right; verified ordinary multiline editor supports newline text; press left/right/up/down/home/end/backspace only in the approved edit. No global keys or form submission.'
         capabilities=(self.focus is not None,self.can_drag,self.can_enter,self.window_input)
@@ -211,6 +213,7 @@ class FullPlanner(Agent):
                 if cmd.verb in ('click','double') and self.unified and hasattr(self.model_api,'refine_target'):
                     label=named_target(raw)
                     if not label:
+                        self.failure_codes.append('target_name_missing')
                         feedback='Name the exact intended visible target in the JSON target field before clicking.'
                         self.recovery.note(feedback)
                         continue
@@ -231,6 +234,7 @@ class FullPlanner(Agent):
                         if self.cancel.is_set():return
                         corrected=checked_crop(reply,box)
                         if corrected is None:
+                            self.failure_codes.append('target_not_verified')
                             feedback='The zoom check could not identify the proposed target. Reconsider the visible screen and choose a different target or explain the blocker.'
                             self.recovery.note(feedback)
                             continue
@@ -245,16 +249,18 @@ class FullPlanner(Agent):
                     p=(min(self.original.width-1,int(a['x']*self.original.width/1000)),
                        min(self.original.height-1,int(a['y']*self.original.height/1000)))
                     if self.recovery.repeated(op,p,self.original):
+                        self.failure_codes.append('repeated_action')
                         feedback='That action was already sent on the same screen. Choose another route.'
                         self.recovery.note(feedback)
                         continue
                 self.planning_seconds=time.monotonic()-started
                 yield line+'\n'
                 return
+            self.failure_codes.append('invalid_or_unavailable_action')
             feedback='Previous response was not a supported action. Use a visible click/double/scroll or ask a specific question. Do not use open or shell.'
             self.recovery.note(feedback)
         self.planning_seconds=time.monotonic()-started
-        self.kill.trigger('no permitted planner command after three attempts')
+        self.kill.trigger('no permitted planner command after three attempts: '+', '.join(self.failure_codes))
 
     async def decide(self,questions,**kwargs):
         if len(questions)==1 and questions[0].name=='step_done':
