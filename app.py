@@ -294,7 +294,7 @@ class Freefall(Panel):
         else:live=t('Локальний LIVE: вимкнено','Локальный LIVE: выключен')
         if self.screen_problem:screen=t('Екран: очікує / помилка','Экран: ожидание / ошибка')
         elif self.screen_feed:screen=t('Екран: спостереження','Экран: наблюдение')
-        else:screen=t('Екран: аналіз за запитом','Экран: анализ по запросу')
+        else:screen=t('Екран: за запитом (режим)','Экран: по запросу (режим)')
         scope=t('Увесь основний екран','Весь основной экран') if self.scope_choice=='desktop' else self.target.currentText()
         self.mode_state.setText(live+' · '+screen+'\n'+scope)
 
@@ -1126,6 +1126,12 @@ class Freefall(Panel):
         if now>=self.status_at:
             self.gpu_note.setText('Qwen: '+self.bot.backend+'  ·  Whisper: '+brain.speech_status())
             self.status_at=now+1
+            agent=getattr(self,'agent',None)
+            phase=getattr(agent,'phase',None)
+            if phase and not self.pending:
+                name,started=phase
+                titles={'capture':self.t('Захоплення кадру','Захват кадра'),'uia':self.t('Читання елементів Windows','Чтение элементов Windows'),'focus':self.t('Перевірка фокуса','Проверка фокуса'),'model':self.t('Очікую Qwen','Ожидаю Qwen'),'zoom':self.t('Перевірка збільшеної цілі','Проверка увеличенной цели'),'proposal':self.t('Підготовка дії','Подготовка действия'),'verify':self.t('Перевірка результату','Проверка результата')}
+                if name in titles:self.plan_time.setText(titles[name]+f' · {max(0,now-started):.1f} s')
         import win32api
         for key,fn in ((119,self.listen),(27,self.abort)):
             if win32api.GetAsyncKeyState(key)&0x8000:
@@ -1932,6 +1938,7 @@ class Freefall(Panel):
                 self.set_status('FREEFALL   /   QWEN3-VL')
                 self.say(self.t('Перевіряю результат…','Проверяю результат…'))
                 from recovery import ActionReceipt
+                if hasattr(self.agent,'set_phase'):self.agent.set_phase('verify')
                 self.agent.inbox.put(ActionReceipt(text_verified=text_verified))
             else:self.say(self.t('Клік надіслано.','Клик отправлен.'))
         except Exception as exc:self.fault(exc)

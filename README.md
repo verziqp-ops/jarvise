@@ -202,3 +202,5 @@ Partial speech decoding now requires a measured fast resident engine (no extra p
 ### Windows Start/Search localization
 
 Added the Ukrainian caption «Пошук програм, налаштувань та документів» and related exact search field names. Active foreground UIA controls now take priority over taskbar controls, with verified named search fields included in the bounded hint. The automatic routine policy includes the verified system Start button and verified foreground shell search field; arbitrary application launch and external submissions remain reviewed. A type proposal without supported focus is rejected before input and returned to the model with specific recovery feedback. Windows 11 shell behavior on the user's machine is still unverified.
+
+The on-demand screen label denotes a mode, not ongoing inference. During a task the planning timing line shows the current phase (UIA, focus, Qwen, zoom, proposal, verification) with elapsed seconds. Verified focus is inspected once for each planning frame rather than on each retry, and checked again immediately before typing. This saves redundant reads but does not establish real-world latency.
