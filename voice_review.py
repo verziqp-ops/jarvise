@@ -44,3 +44,12 @@ def corrected(text,terms):
     names='|'.join(map(re.escape,sorted(terms,key=len,reverse=True)))
     pattern=r'(".*?"|«.*?»|\S*[:/\\]\S+|\S+\.\w+)|(?<!\w)(?:'+names+r')(?!\w)'
     return re.sub(pattern,lambda m:m[0] if m[1] else terms.get(m[0].casefold(),m[0]),text,flags=re.I)
+
+def read_only_request(text):
+    words=' '.join(text.casefold().strip(' .,!?').split())
+    return bool(re.match(r"^(?:(?:будь ласка|пожалуйста|please)[, ]+)?(?:не|ніколи не|никогда не|do not|don't|don’t|never)\s",words))
+
+def information_only(text):
+    """Only positively identified screen-independent questions bypass vision."""
+    return bool(re.match(r'^(?:скільки буде|сколько будет|what is the meaning of|що таке|что такое|поясни термін|объясни термин|define)\s',text.strip(),re.I)
+                and not re.search(r'екран|экран|screen|вікн|окн|window|тут|здесь|here|зображен|картин',text,re.I))

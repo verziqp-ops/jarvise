@@ -1,7 +1,7 @@
 """Small, explicitly approved repeat controller; no model or Windows imports."""
 import re
 
-STOP_WORDS=frozenset(('стоп','stop','скасувати','отмена','зупинись','зупинися','зупини','остановись','останови','припини','досить','хватит'))
+STOP_WORDS=frozenset(('зупини роботу','останови работу','stop working','стоп','stop','скасувати','отмена','зупинись','зупинися','зупини','остановись','останови','припини','досить','хватит'))
 
 def is_stop(text):
     return text.lower().strip(' .,!?') in STOP_WORDS

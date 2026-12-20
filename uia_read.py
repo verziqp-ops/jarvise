@@ -157,7 +157,13 @@ def scoped_reader(bound,desktop):
 
 def context_hint(rows,size):
     w,h=size
-    return json.dumps([dict(name=r['name'],type=r['type'],point=[round(1000*r['point'][0]/max(1,w-1)),round(1000*r['point'][1]/max(1,h-1))]) for r in rows[:18]],ensure_ascii=False,separators=(',',':'))[:1800]
+    from grounding import to_grid
+    items=[]
+    for row in rows[:18]:
+        item=dict(name=row['name'],type=row['type'],point=to_grid(row['point'],(w,h)))
+        if len(json.dumps(items+[item],ensure_ascii=False,separators=(',',':')))>1800:break
+        items.append(item)
+    return json.dumps(items,ensure_ascii=False,separators=(',',':'))
 
 
 # Only browser chrome address/search fields, not arbitrary web-page forms.

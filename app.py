@@ -22,7 +22,7 @@ from live_runtime import Goal, Warmup, cached_frame
 from window_input import text_ok
 from context_memory import ContextMemory
 from natural_intent import validate_intent
-from voice_review import new_vad, needs_review, parse_terms, corrected
+from voice_review import new_vad, needs_review, parse_terms, corrected, read_only_request, information_only
 from visual_task import whole_desktop_goal
 from uia_read import scoped_reader, match_point
 import updates
@@ -708,7 +708,7 @@ class Freefall(Panel):
         self.voice_raw.setText(self.t('Почув: ','Услышал: ')+raw)
         self.edit.show()
         if hasattr(self,'ideas') and self.handle_ideas(raw):return
-        if route(raw)[0]=='task':
+        if route(raw)[0]=='task' and not read_only_request(raw):
             candidate=corrected(raw,getattr(self,'terms',{}))
             if route(candidate)[0]=='task':raw=candidate
         text=raw if self.visual_tasks.isChecked() else control.normalize_voice(raw)
@@ -744,7 +744,7 @@ class Freefall(Panel):
 
     def refresh_targets(self):
         prior=self.target.currentData() if self.secondary and self.scope_choice=='window' else 'desktop'
-        if self.busy or self.agent or self.repeat_action or self.replacement or self.screen_feed:self.abort()
+        if self.busy or self.agent or self.repeat_action or self.replacement or self.screen_feed or self.paused_goal:self.abort()
         self.bound=None
         self.native_pointer=False
         self.clear_pending(hide_cursor=True)
@@ -1050,15 +1050,20 @@ class Freefall(Panel):
             else:self.abort()
             return
         if self.preview: return
+        if not self.live_enabled and (self.busy or self.agent or self.repeat_action):
+            self.live_mode.setChecked(True)  # change_live opens the stream
+            return
         self.tab(0)
         try:
             import sounddevice as sd
             self.audio=queue.Queue(maxsize=1000)
+            self.audio_overrun=threading.Event()
             self.vad=new_vad()
             def feed(data,frames,stamp,flags):
                 if not self.authorizing and (not self.busy or self.live_enabled or self.observing):
+                    if getattr(flags,'input_overflow',False):self.audio_overrun.set()
                     try: self.audio.put_nowait(bytes(data))
-                    except queue.Full: pass
+                    except queue.Full:self.audio_overrun.set()
             self.stream=sd.RawInputStream(device=self.device.currentData(),samplerate=16000,channels=1,
                     dtype='int16',blocksize=480,callback=feed)
             self.stream.start()
@@ -1079,10 +1084,14 @@ class Freefall(Panel):
             if win32api.GetAsyncKeyState(key)&0x8000:
                 if key not in self.hotkeys:
                     self.hotkeys.add(key)
-                    if key!=27 or self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement or self.screen_feed:
+                    if key!=27 or self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement or self.screen_feed or self.paused_goal:
                         fn()
             else: self.hotkeys.discard(key)
         if self.authorizing or self.realtime_audio is not None:return
+        if self.stream and self.audio_overrun.is_set():
+            self.abort()
+            self.say(self.t('Черга звуку переповнена. Натисни F8 і повтори фразу.','Очередь звука переполнена. Нажми F8 и повтори фразу.'))
+            return
         self.poll_agent()
         self.retired=[thread for thread in self.retired if thread.is_alive()]
         if self.replacement and not self.retired:
@@ -1113,6 +1122,10 @@ class Freefall(Panel):
                         self.voice_speaking=False
                         self.cancel_partial()
                         self.voice_started=time.monotonic()
+                        if len(ev.pcm)>=60*32000:
+                            self.abort()
+                            self.say(self.t('Фраза довша за хвилину. Повтори частинами.','Фраза длиннее минуты. Повтори частями.'))
+                            return
                         lang='auto' if self.detect.isChecked() else self.lang()
                         turbo=self.turbo.isChecked()
                         if self.live_enabled or self.observing:self.start_live_voice(ev.pcm,lang,turbo)
@@ -1400,6 +1413,9 @@ class Freefall(Panel):
         if is_stop(text):
             self.abort()
             return
+        if read_only_request(text):
+            self.say(self.t('Дій не виконую.','Действий не выполняю.'))
+            return
         if self.pending and words in ('підтверджую','подтверждаю','підтвердити','подтвердить'):
             self.confirm()
             return
@@ -1436,9 +1452,7 @@ class Freefall(Panel):
                 self.original(text)
                 return
             if self.visual_tasks.isChecked():
-                # No shortcut parser, verb matching or separate intent model
-                # for normal AI requests. The agent decides with screen context.
-                self.think(text,'visual')
+                self.think(text,'answer' if information_only(text) else 'visual')
                 return
             actions=control.parse(text)
             # Preserve native private browser routing; general complex tasks

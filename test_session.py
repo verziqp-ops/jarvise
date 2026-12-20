@@ -505,12 +505,18 @@ class TestUnifiedVisualGoal(unittest.TestCase):
         ui.visual_tasks.isChecked.return_value=True
         goals=['чуєш тіп мені б ті дві картинки поруч',
                'було б добре бачити нотатник зліва',
-               'а шо значить ця помилка?','не рухай ті файли']
+               'а шо значить ця помилка?']
         with patch('control.parse',side_effect=AssertionError('shortcut parser called')), \
              patch('control.normalize_voice',side_effect=AssertionError('normalizer called')):
             for goal in goals:
                 Freefall.command(ui,goal)
                 ui.think.assert_called_with(goal,'visual')
+            ui.say=Mock()
+            ui.t=lambda uk,ru:uk
+            ui.think.reset_mock()
+            Freefall.command(ui,'не рухай ті файли')
+            ui.think.assert_not_called()
+            ui.say.assert_called_once()
         ui.fault.assert_not_called()
 
     def test_model_gets_goal_context_and_chooses_without_dictionary(self):

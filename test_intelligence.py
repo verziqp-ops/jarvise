@@ -91,3 +91,62 @@ class WindowsIntegration(unittest.TestCase):
             finally:
                 if proc.poll() is None:proc.terminate()
                 proc.wait(timeout=5)
+
+class Guardrails(unittest.TestCase):
+    def test_no_input_for_negation(self):
+        from voice_review import read_only_request,information_only
+        for request in ['Do not click anything','Не пиши','Пожалуйста, не нажимай']:
+            self.assertTrue(read_only_request(request))
+        self.assertTrue(information_only('Що таке процесор?'))
+        self.assertFalse(information_only('Що таке на екрані?'))
+
+    def test_focus_and_voice_interruption(self):
+        from app import Freefall
+        from live_runtime import Goal
+        from unittest.mock import Mock
+        from types import SimpleNamespace
+        goal=Goal('write text',('window',42))
+        ui=SimpleNamespace(busy=True,observing=False,agent=object(),live_goal=goal,
+            listener_note=Mock(),pending=None,abort=Mock(),t=lambda uk,ru:uk)
+        Freefall.dispatch_live(ui,'пауза')
+        ui.abort.assert_called_once_with(keep_mic=True)
+        ui.scope=lambda:('window',93)
+        ui.agent=None
+        ui.busy=False
+        ui.retired=[]
+        ui.repeat_action=None
+        ui.replacement=None
+        Freefall.dispatch_live(ui,'продовжуй')
+        self.assertIsNone(ui.replacement)
+        ui.scope=lambda:goal.scope
+        Freefall.dispatch_live(ui,'продовжуй')
+        self.assertEqual(ui.replacement,'write text')
+
+    def test_mic_during_work_switches_to_live(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(realtime_audio=None,stream=None,preview=False,
+            busy=True,live_enabled=False,live_mode=Mock())
+        Freefall.listen(ui)
+        ui.live_mode.setChecked.assert_called_once_with(True)
+
+    def test_local_name_hint_does_not_rewrite_goal(self):
+        from program_names import relevant
+        from unittest.mock import patch
+        with patch('program_names.labels',return_value=('Spotify','Studio2','Notepad')):
+            self.assertEqual(relevant('запусти Spotfy'),['Spotify'])
+            self.assertEqual(relevant('відкрий studio1 і notepad.txt'),[])
+
+    def test_escape_cancels_even_when_paused_without_mic(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock,patch
+        api=SimpleNamespace(GetAsyncKeyState=lambda k:32768 if k==27 else 0)
+        ui=SimpleNamespace(preview=False,status_at=float('inf'),listen=Mock(),abort=Mock(),
+            hotkeys=set(),busy=False,stream=None,agent=None,pending=None,repeat_action=None,
+            replacement=None,screen_feed=None,paused_goal=object(),authorizing=True)
+        with patch.dict('sys.modules',win32api=api):
+            Freefall.tick(ui)
+            Freefall.tick(ui)
+        ui.abort.assert_called_once_with()

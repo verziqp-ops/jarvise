@@ -2,6 +2,7 @@
 Does not control the desktop or download model weights.
 """
 import argparse
+import math
 import base64
 import json
 import os
@@ -42,7 +43,7 @@ def run(root,port,split="eval"):
                     correct+=l<=x<=r and t<=y<=b and d['target'].casefold()==expected['target'].casefold()
         except (ValueError,KeyError,TypeError,OSError):pass
         finally:elapsed.append(time.monotonic()-start)
-    print(json.dumps({'cases':len(rows),'valid_format':valid,'correct':correct,'p95_seconds':sorted(elapsed)[int(.95*(len(elapsed)-1))] if elapsed else None,'median_seconds':statistics.median(elapsed) if elapsed else None},indent=2))
+    print(json.dumps({'cases':len(rows),'valid_format':valid,'correct':correct,'p95_seconds':sorted(elapsed)[math.ceil(.95*len(elapsed))-1] if elapsed else None,'median_seconds':statistics.median(elapsed) if elapsed else None},indent=2))
 def normalize(text):
     return re.findall(r"\w+",text.casefold())
 def distance(a,b):
@@ -64,7 +65,7 @@ def speech_score(path):
         errors+=distance(ref,normalize(row['recognized']))
         words+=len(ref)
         if isinstance(row.get('seconds'),(int,float)):durations.append(row['seconds'])
-    print(json.dumps({'cases':len(rows),'WER':errors/words if words else None,'p95_seconds':sorted(durations)[int(.95*(len(durations)-1))] if durations else None,'median_seconds':statistics.median(durations) if durations else None},indent=2))
+    print(json.dumps({'cases':len(rows),'WER':errors/words if words else None,'p95_seconds':sorted(durations)[math.ceil(.95*len(durations))-1] if durations else None,'median_seconds':statistics.median(durations) if durations else None},indent=2))
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--split',choices=['eval','test'],default='eval')
