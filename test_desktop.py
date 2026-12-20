@@ -27,6 +27,9 @@ class Routing(unittest.TestCase):
             with self.subTest(s=s):self.assertEqual(control.parse(s),v)
 
     def test_point(self):
+        self.assertEqual(control.parse('знайди на екрані слово'),[('point','знайди на екрані слово')])
+        self.assertEqual(control.task_step('{"action":"click","point":[714,704]}',800,460),('click',(571,323)))
+        with self.assertRaises(ValueError):control.task_step('{"action":"open","point":[0,0]}',800,460)
         self.assertEqual(control.location('{"point":[500,500]}',800,460),(400,230))
         for value in ('null','[1001,0]','[0,-1]','[true,5]'):
             with self.assertRaises(ValueError):control.location('{"point":'+value+'}',800,460)

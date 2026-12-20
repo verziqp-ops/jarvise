@@ -41,7 +41,7 @@ def fetch(name):
 Path("deps").mkdir(exist_ok=True)
 with ThreadPoolExecutor(3) as pool:
     list(pool.map(fetch,assets))
-subprocess.run([sys.executable,"-m","PyInstaller","--noconfirm","--windowed","--onedir","--noupx","--name","FreefallUI","--collect-binaries","sounddevice","app.py"],check=True)
+subprocess.run([sys.executable,"-m","PyInstaller","--noconfirm","--windowed","--onedir","--noupx","--name","FreefallUI","--collect-all","_sounddevice_data","--hidden-import","_cffi_backend","entry.py"],check=True)
 out = Path("dist/FreefallUI")
 with zipfile.ZipFile("payload.zip","w",compression=zipfile.ZIP_DEFLATED,compresslevel=3) as payload:
     for path in out.rglob('*'):

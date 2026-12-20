@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from freefall import instant
+from freefall import instant, commands
 from freefall.act.events import OSEvent
 from freefall.act.mapping import Mapping
 
@@ -36,10 +36,14 @@ def parse(text):
         return []
     s = re.sub(r'(?:^|[ ,]+)(?:пж|будь ласка|пожалуйста)(?:[ ,]+|$)', ' ',s).strip()
     s = re.sub(r'(?<!\w)('+'|'.join(ALIASES)+r')(?!\w)',lambda m:ALIASES[m[1]],s)
+    if re.match(r'^(?:завдання|задача|виконай завдання|выполни задачу|task)[: ,]+',s):
+        return [('task',text)]
     if re.match(r'^(?:напиши|надрукуй|введи|напечатай|type) ',s):
         return [('type',text.strip().split(' ',1)[-1][:400])]
     if re.match(r'^(?:знайди|найди|пошукай|поищи) (?:файл|файли|файлы|папку)(?: |$)',s):
         return [('file',re.sub(r'^\S+ \S+\s*','',s))]
+    if re.match(r'^(?:знайди на екрані|найди на экране) ',s):
+        return [('point',text)]
     search = re.fullmatch(r'(?:(?:відкрий|открой|open|запусти) (google|youtube)[, ]+(?:(?:і|и|and) )?(?:(?:потім|потом|then) )?)?(?:найди|знайди|погугли|пошукай|поищи|search for|find) (?:(?:на|в|у|on) (youtube|google|гуглі|гугле|ютубі|ютубе) )?(.+)',s)
     if search:
         return [('video' if (search[2] or search[1] or '').startswith(('ют','youtube')) else 'web',search[3])]
@@ -94,6 +98,22 @@ def location(reply,w,h):
     if not isinstance(point,list) or len(point)!=2 or not all(type(i) in (float,int) and 0<=i<=1000 for i in point):
         raise ValueError('point')
     return tuple(map(int,Mapping(1001,1001,0,0,w,h).to_global(*point)))
+
+def task_step(reply,w,h):
+    data=json.loads(reply)
+    op=data['action']
+    if op=='done':
+        return op,str(data['text'])[:400]
+    if op not in ('click','down','up'):
+        raise ValueError('unsupported step')
+    location(reply,w,h)
+    x,y=map(round,data['point'])
+    raw=f'click {x} {y}' if op=='click' else f'scroll {x} {y} 0 {360 if op=="down" else -360}'
+    parsed=commands.parse_line(raw,width=1001,height=1001)
+    if not isinstance(parsed,commands.Command):
+        raise ValueError('invalid step')
+    cmd=commands.grid_to_frame(parsed,w,h)
+    return op,(cmd.args['x'],cmd.args['y'])
 
 def launch(kind,value):
     if kind=='file':

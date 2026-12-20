@@ -35,7 +35,12 @@ jobs:
           $disk = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'FreefallDisk')
           subst E: $disk.FullName
           try {
-            $p = Start-Process -FilePath "$PWD\dist\Freefall.exe" -ArgumentList '--selftest' -Wait -PassThru
+            $p = Start-Process -FilePath "$PWD\dist\Freefall.exe" -ArgumentList '--selftest' -PassThru
+            if (!$p.WaitForExit(75000)) {
+              Get-Process Freefall* | Select-Object ProcessName, MainWindowTitle
+              throw 'Startup timed out'
+            }
+            if (Test-Path 'E:\Freefall\error.txt') { Get-Content 'E:\Freefall\error.txt' }
             if ($p.ExitCode -ne 0 -or !(Test-Path 'E:\Freefall\selftest.png')) { throw "Desktop test failed $($p.ExitCode)" }
             $engine = (Get-ChildItem 'E:\Freefall\App-*' -Directory)[0].FullName
             & "$engine\speech\whisper-cli.exe" --help

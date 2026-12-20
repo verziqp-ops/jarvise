@@ -27,6 +27,8 @@ class Freefall(Panel):
         self.cursor=Pointer()
         self.stream=self.bound=self.pending=None
         self.history=[]
+        self.steps=[]
+        self.shot=None
         self.busy=self.downloading=False
         self.audio=queue.Queue(maxsize=60)
         self.cancel=threading.Event()
@@ -137,6 +139,7 @@ class Freefall(Panel):
         threading.Thread(target=task,daemon=True).start()
 
     def refresh_targets(self):
+        if self.busy:self.abort()
         self.bound=None
         self.clear_pending()
         self.target.clear()
@@ -170,6 +173,7 @@ class Freefall(Panel):
 
     def abort(self):
         self.cancel.set()
+        self.shot=None
         self.bot.stop()
         self.busy=False
         self.clear_pending()
@@ -255,13 +259,16 @@ class Freefall(Panel):
             elif kind=='answer':
                 self.history=(self.history+[dict(role='user',content=self.query.text()[:400]),dict(role='assistant',content=result[:600])])[-4:]
                 self.say(result)
-            elif kind in ('locate','point'):
+            elif kind in ('locate','point','task'):
                 self.mark(result,kind)
-            else: self.say(result)
+            else:
+                self.shot=None
+                self.say(result)
         except Exception:
             self.fault()
 
     def fault(self):
+        self.shot=None
         self.clear_pending()
         self.say(self.t('Дію зупинено. Перевір вікно, модель або повтори команду точніше.','Действие остановлено. Проверь окно, модель или повтори команду точнее.'))
 
@@ -285,7 +292,8 @@ class Freefall(Panel):
         self.tab(0)
         try:
             actions=control.parse(text)
-            if not actions or actions[0][0] in ('point','locate','screen'):
+            if not actions or actions[0][0] in ('point','locate','screen','task'):
+                self.steps=[]
                 self.think(text,actions[0][0] if actions else 'answer')
                 return
             if self.secondary and any(k in ('open','file','web','video','keys') for k,v in actions):
@@ -347,7 +355,10 @@ class Freefall(Panel):
         self.say(self.t('Аналізую…','Анализирую…'))
         lang=self.lang()
         history=self.history.copy() if not image else []
-        self.work(kind,lambda token:self.bot.ask(text,lang,image,kind in ('locate','point'),token,history))
+        mode='task' if kind=='task' else kind in ('locate','point')
+        if kind=='task' and self.steps:
+            text+='\nPrevious approved steps: '+str(self.steps)+'. Inspect the new screenshot. Do not repeat unchanged steps.'
+        self.work(kind,lambda token:self.bot.ask(text,lang,image,mode,token,history))
 
     def verify(self,pos):
         new=self.capture()
@@ -358,7 +369,19 @@ class Freefall(Panel):
             raise ValueError('changed')
 
     def mark(self,result,kind):
-        p=control.location(result,*self.shot.size)
+        op='click'
+        if kind=='task':
+            op,p=control.task_step(result,*self.shot.size)
+            if op=='done':
+                self.shot=None
+                self.say(p)
+                return
+            if len(self.steps)>=5 or (op=='click' and (op,p) in self.steps):
+                self.shot=None
+                self.say(self.t('Зупинився перед повтором або лімітом у 5 дій.','Остановился перед повтором или лимитом в 5 действий.'))
+                return
+        else:
+            p=control.location(result,*self.shot.size)
         self.verify(p)
         if self.bound:
             point=self.bound.shift(p)
@@ -368,23 +391,38 @@ class Freefall(Panel):
             target=self.desktop.target(p)
         self.cursor.place(point)
         if kind=='point':
+            self.shot=None
             self.say(self.t('Позначив місце стрілкою.','Отметил место стрелкой.'))
             return
-        self.pending=(time.monotonic()+25,p,target)
-        self.say(self.t('Перевір стрілку. Скажи «підтверджую» або «стоп».','Проверь стрелку. Скажи «подтверждаю» или «стоп».'))
+        self.pending=(time.monotonic()+25,p,target,kind,op)
+        action={'click':self.t('Клік','Клик'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
+        self.say(action+' · '+self.t('Перевір стрілку. Скажи «підтверджую» або «стоп».','Проверь стрелку. Скажи «подтверждаю» или «стоп».'))
         self.approve.show()
         self.reject.show()
 
     def confirm(self):
         if not self.pending:return
-        deadline,p,target=self.pending
+        deadline,p,target,kind,op=self.pending
         self.clear_pending()
         try:
             if time.monotonic()>deadline:raise ValueError
             self.verify(p)
-            if self.bound:self.bound.mouse('click',1,target)
-            else:self.desktop.mouse('click',1,p,target)
-            self.say(self.t('Клік надіслано.','Клик отправлен.'))
+            motion='click' if op=='click' else 'scroll'
+            n={'click':1,'down':-3,'up':3}[op]
+            if self.bound:self.bound.mouse(motion,n,target)
+            else:self.desktop.mouse(motion,n,p,target)
+            self.shot=None
+            if kind=='task':
+                self.steps.append((op,p))
+                self.busy=True
+                old=self.cancel
+                def again():
+                    if self.cancel is not old or old.is_set():return
+                    self.busy=False
+                    try:self.think(self.query.text(),'task')
+                    except Exception:self.fault()
+                QTimer.singleShot(700,again)
+            else:self.say(self.t('Клік надіслано.','Клик отправлен.'))
         except Exception:self.fault()
 
     def closeEvent(self,event):
@@ -393,7 +431,7 @@ class Freefall(Panel):
         self.cursor.close()
         event.accept()
 
-if __name__=='__main__':
+def main():
     if os.name!='nt' or not brain.HOME.is_dir(): sys.exit(2)
     from freefall._win32 import ensure_dpi_aware
     ensure_dpi_aware()
@@ -403,7 +441,8 @@ if __name__=='__main__':
     if '--selftest' in sys.argv:
         import sounddevice,win32api
         app.processEvents()
-        assert brain.BIN.drive.upper()=='E:'
+        assert brain.BIN.parent.samefile(brain.HOME)
+        assert Path(os.environ['TEMP']).samefile(brain.HOME/'Temp')
         assert (brain.BIN/'speech/small.bin').stat().st_size>100000000
         assert (brain.BIN/'llama/llama-server.exe').exists()
         assert control.parse('відкрий Google і знайди краба')==[('web','краба')]
@@ -414,3 +453,6 @@ if __name__=='__main__':
         window.close()
     else:
         sys.exit(app.exec())
+
+if __name__=='__main__':
+    main()
