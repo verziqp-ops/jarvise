@@ -715,3 +715,39 @@ class TestLocalDrafts(unittest.TestCase):
             self.assertNotEqual(kind,'step')
             if kind=='finished':break
         self.assertEqual(kind,'finished')
+
+
+class TestWhisperOutputRecovery(unittest.TestCase):
+    def test_zero_exit_without_transcript_does_not_crash(self):
+        import brain
+        from unittest.mock import Mock,patch
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import threading
+        with TemporaryDirectory() as d:
+            home=Path(d)
+            (home/'Temp').mkdir()
+            proc=Mock()
+            proc.poll.return_value=0
+            proc.returncode=0
+            with patch.object(brain,'HOME',home),patch.object(brain.acceleration,'whisper_candidates',return_value=[('CPU',home)]),patch.object(brain.subprocess,'Popen',return_value=proc) as pop:
+                self.assertEqual(brain._transcribe(bytes(960),'uk',cancelled=threading.Event()),'')
+                args=pop.call_args.args[0]
+                self.assertEqual(Path(args[args.index('-of')+1]).name,'transcript')
+    def test_explicit_transcript_prefix_is_read(self):
+        import brain
+        from unittest.mock import Mock,patch
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import threading
+        with TemporaryDirectory() as d:
+            home=Path(d)
+            (home/'Temp').mkdir()
+            def run(args,**kwargs):
+                Path(args[args.index('-of')+1]+'.txt').write_text('відкрий калькулятор','utf8')
+                proc=Mock()
+                proc.poll.return_value=0
+                proc.returncode=0
+                return proc
+            with patch.object(brain,'HOME',home),patch.object(brain.acceleration,'whisper_candidates',return_value=[('CPU',home)]),patch.object(brain.subprocess,'Popen',side_effect=run):
+                self.assertEqual(brain._transcribe(bytes(960),'uk',cancelled=threading.Event()),'відкрий калькулятор')

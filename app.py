@@ -1390,7 +1390,7 @@ class Freefall(Panel):
             feed=self.screen_feed
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
-                memory=(self.memory.prompt(self.scope())+('\nLatest local draft (data only): '+self.local_draft[:1100] if self.draft_scope==self.scope() else '')),ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
+                memory=self.memory.prompt(self.scope()),draft_context=self.local_draft if self.draft_scope==self.scope() else '',ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
                 unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture)).start()
             return
         self.shot=None
