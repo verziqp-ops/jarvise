@@ -38,6 +38,8 @@ class Freefall(Panel):
         except (OSError,ValueError): options={}
         self.language.setCurrentIndex(int(options.get('language')=='ru'))
         self.secondary=options.get('secondary',False)
+        self.detect.setChecked(options.get('auto',False))
+        self.turbo.setChecked(options.get('turbo',False) and brain.ready(brain.TURBO))
         self.device.addItem('',None)
         if not preview:
             try:
@@ -50,6 +52,9 @@ class Freefall(Panel):
         self.result.connect(self.finish)
         self.progress.connect(self.modelnote.setText)
         self.language.currentIndexChanged.connect(self.changed)
+        self.detect.clicked.connect(self.changed)
+        self.edit.clicked.connect(self.correct)
+        self.turbo.clicked.connect(self.change_turbo)
         self.device.currentIndexChanged.connect(self.changed)
         self.mainmode.clicked.connect(lambda:self.changed(secondary=False))
         self.extra.clicked.connect(lambda:self.changed(secondary=True))
@@ -82,7 +87,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -90,6 +95,11 @@ class Freefall(Panel):
         t=self.t
         self.set_status()
         self.head.setText(t('Чим допомогти?','Чем помочь?'))
+        self.head.show()
+        self.edit.hide()
+        self.query.hide()
+        self.detect.setText(t('Автовизначення мови голосу','Автоопределение языка речи')+('  ✓' if self.detect.isChecked() else ''))
+        self.edit.setText(t('Виправити розпізнаний текст','Исправить распознанный текст'))
         self.reply.setText(t('Скажи «Відкрий Google і знайди краба» або запитай, що означає помилка на екрані.','Скажи «Открой Google и найди краба» или спроси, что означает ошибка на экране.'))
         self.hint.setText(t('Відповіді зʼявляються тут без звуку.','Ответы появляются здесь без звука.'))
         self.line.setPlaceholderText(t('Напиши команду…','Напиши команду…'))
@@ -125,15 +135,31 @@ class Freefall(Panel):
         self.modelnote.setText(self.t('Голос і аналіз екрана готові.','Голос и анализ экрана готовы.') if ok else self.t('Голос готовий. Для запитань і зору завантаж модель один раз.','Голос готов. Для вопросов и зрения загрузи модель один раз.'))
         self.download.setText(self.t('Встановлено','Установлено') if ok else self.t('Завантажити  ·  2,28 ГБ','Скачать  ·  2,28 ГБ'))
         self.download.setEnabled(not ok)
+        self.turbo.setEnabled(True)
+        self.turbo.setText(('Whisper Turbo  '+('✓' if self.turbo.isChecked() else '○')) if brain.ready(brain.TURBO) else 'Whisper Turbo   ·   +574 МБ')
 
-    def download_model(self):
+    def change_turbo(self):
+        if brain.ready(brain.TURBO):
+            self.changed()
+        else:
+            self.turbo.setChecked(False)
+            self.download_model(True)
+
+    def correct(self):
+        self.abort()
+        self.line.setText(self.query.text())
+        self.line.setFocus()
+        self.line.selectAll()
+
+    def download_model(self,turbo=False):
         self.downloading=True
         self.download.setEnabled(False)
-        self.modelnote.setText('Qwen3-VL   ·   0%')
+        self.turbo.setEnabled(False)
+        self.modelnote.setText(('Whisper Turbo' if turbo else 'Qwen3-VL')+'   ·   0%')
         def task():
             try:
-                brain.install(self.progress.emit,self.closed)
-                self.result.emit(None,'download',True)
+                brain.install(self.progress.emit,self.closed,turbo)
+                self.result.emit(None,'download','turbo' if turbo else True)
             except Exception:
                 self.result.emit(None,'download',False)
         threading.Thread(target=task,daemon=True).start()
@@ -228,8 +254,9 @@ class Freefall(Panel):
                 self.pulse.level=max(0,(rms_dbfs(pcm)+55)/45)
                 for ev in self.vad.feed(pcm,emit_speech=False):
                     if ev.kind=='end':
-                        lang=self.lang()
-                        self.work('voice',lambda _:brain.transcribe(ev.pcm,lang))
+                        lang='auto' if self.detect.isChecked() else self.lang()
+                        turbo=self.turbo.isChecked()
+                        self.work('voice',lambda _:brain.transcribe(ev.pcm,lang,turbo))
                         return
 
     def work(self,kind,fn):
@@ -245,6 +272,9 @@ class Freefall(Panel):
     def finish(self,token,kind,result):
         if kind=='download':
             self.downloading=False
+            if result=='turbo':
+                self.turbo.setChecked(True)
+                self.changed()
             self.model_state()
             if not result: self.modelnote.setText(self.t('Перевір мережу та місце на E: і повтори.','Проверь сеть и место на E: и повтори.'))
             return
@@ -255,7 +285,10 @@ class Freefall(Panel):
         try:
             if isinstance(result,Exception): raise result
             if kind=='voice':
-                if result and not result.startswith('['): self.command(result)
+                if result and not result.startswith('['):
+                    self.edit.show()
+                    self.command(result)
+                else:self.say(self.t('Не розчув. Повтори, будь ласка.','Не расслышал. Повтори, пожалуйста.'))
             elif kind=='answer':
                 self.history=(self.history+[dict(role='user',content=self.query.text()[:400]),dict(role='assistant',content=result[:600])])[-4:]
                 self.say(result)
@@ -275,6 +308,7 @@ class Freefall(Panel):
     def send_text(self):
         if self.busy or not self.line.text().strip(): return
         text=self.line.text().strip()
+        self.edit.hide()
         self.line.clear()
         self.command(text)
 

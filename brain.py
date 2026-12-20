@@ -21,26 +21,29 @@ FILES = [
     ('mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf', 445053056, '69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b'),
 ]
 HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+TURBO = [('ggml-large-v3-turbo-q5_0.bin',574041195,'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2')]
 
-def transcribe(pcm, lang):
+def transcribe(pcm, lang, turbo=False):
     with tempfile.TemporaryDirectory(dir=HOME/'Temp') as td:
         name = str(Path(td)/'mic.wav')
         with wave.open(name, 'wb') as wav:
             wav.setparams((1, 2, 16000, 0, 'NONE', ''))
             wav.writeframes(pcm)
         engine = BIN/'speech'
-        args = [str(engine/'whisper-cli.exe'), '-m', str(engine/'small.bin'), '-l', lang,
+        model = HOME/'Models'/TURBO[0][0] if turbo and ready(TURBO) else engine/'small.bin'
+        args = [str(engine/'whisper-cli.exe'), '-m', str(model), '-l', lang, '-nf',
                 '-f', name, '-otxt', '-nt', '-bs', '1', '-bo', '1', '-t', str(min(6, os.cpu_count() or 2))]
         subprocess.run(args, check=True, timeout=90, cwd=engine, creationflags=HIDDEN,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return Path(name+'.txt').read_text(encoding='utf-8-sig').strip()
 
-def ready():
-    return all((HOME/'Models'/n).is_file() and (HOME/'Models'/n).stat().st_size == size for n,size,_ in FILES)
+def ready(files=FILES):
+    return all((HOME/'Models'/n).is_file() and (HOME/'Models'/n).stat().st_size == size for n,size,_ in files)
 
-def install(progress, cancelled):
+def install(progress, cancelled, turbo=False):
     directory = HOME/'Models'
-    for i,(name,size,sha) in enumerate(FILES):
+    files=TURBO if turbo else FILES
+    for i,(name,size,sha) in enumerate(files):
         final = directory/name
         part = final.with_suffix('.partial')
         if final.exists():
@@ -48,6 +51,8 @@ def install(progress, cancelled):
                 if hashlib.file_digest(file, 'sha256').hexdigest() == sha:
                     continue
         url = 'https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/'+REV+'/'+name
+        if turbo:
+            url='https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/'+name
         off = part.stat().st_size if part.exists() else 0
         if off >= size:
             off = 0
@@ -62,7 +67,7 @@ def install(progress, cancelled):
                     if dest.tell()+len(block)>size:
                         raise ValueError('size')
                     dest.write(block)
-                    progress(f'Qwen3-VL   {i+1}/2   ·   {dest.tell()*100//size}%')
+                    progress(('Whisper Turbo' if turbo else f'Qwen3-VL   {i+1}/2')+f'   ·   {dest.tell()*100//size}%')
         with part.open('rb') as file:
             valid = hashlib.file_digest(file, 'sha256').hexdigest() == sha
         if not valid:
