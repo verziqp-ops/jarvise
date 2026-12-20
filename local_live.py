@@ -28,7 +28,9 @@ class ScreenFeed:
             size=im.size
             tiny=im.convert('L').resize((160,max(1,round(size[1]*160/size[0]))))
             fraction,_=diff_box(self.changed,tiny)
-            if self.changed is None or self.last_size!=size or fraction>=.003:
+            recovered=self.error is not None
+            self.error=None
+            if recovered or self.changed is None or self.last_size!=size or fraction>=.003:
                 self.revision+=1
                 self.changed=tiny
                 self.last_size=size
@@ -42,8 +44,12 @@ class ScreenFeed:
             while not self.cancel.is_set():
                 try:self.sample()
                 except Exception as exc:
-                    with self.lock:self.error=str(exc) or type(exc).__name__
-                    return
+                    with self.lock:
+                        self.error=str(exc) or type(exc).__name__
+                        self.image=None
+                        self.stamp=0.0
+                    if self.cancel.wait(3):return
+                    continue
                 delay=min(2.0,self.interval*(1+self.quiet//4))
                 if self.cancel.wait(delay):return
         self.thread=threading.Thread(target=run,daemon=True)

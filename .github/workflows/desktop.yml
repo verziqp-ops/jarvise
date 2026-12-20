@@ -81,9 +81,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag=freefall-windows-0.2.1
+          tag=freefall-windows-0.2.2
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
           sha256sum Freefall.exe > SHA256.txt
           gh release create "$tag" Freefall.exe SHA256.txt --target "$GITHUB_SHA" --prerelease \
-            --title "Freefall Desktop 0.2.1 · Windows x64" \
+            --title "Freefall Desktop 0.2.2 · Windows x64" \
             --notes 'Збережи Freefall.exe на E: та запусти. F8 вмикає мікрофон, Esc зупиняє дію. Для запитань і роботи з екраном завантаж Qwen3-VL у налаштуваннях. Тестова непідписана збірка.'

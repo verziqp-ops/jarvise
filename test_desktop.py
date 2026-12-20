@@ -178,3 +178,34 @@ class TestNaturalIntentAndUIA(unittest.TestCase):
         self.assertIsNone(match_point(rows+rows[:1],'натисни Save'))
         self.assertIsNone(match_point(rows,'натисни невідому'))
         self.assertIn('Save',context_hint(rows,(300,200)))
+
+
+class TestCloudSettings(unittest.TestCase):
+    def test_release_family_and_no_downgrade(self):
+        from updates import newest
+        assets=[dict(name='Freefall.exe'),dict(name='SHA256.txt')]
+        rows=[dict(tag_name='v99.0.0',assets=assets),dict(tag_name='freefall-windows-0.2.1',assets=assets),
+              dict(tag_name='freefall-windows-9.0.0',draft=True,assets=assets),
+              dict(tag_name='freefall-windows-8.0.0',assets=[])]
+        self.assertFalse(newest(rows,'0.2.2')['newer'])
+        rows.append(dict(tag_name='freefall-windows-0.2.10',assets=assets))
+        info=newest(rows,'0.2.2')
+        self.assertTrue(info['newer'])
+        self.assertTrue(info['url'].endswith('freefall-windows-0.2.10'))
+    def test_key_format_and_redaction(self):
+        from key_store import validate,redact
+        key='test_dummy_key_0123456789'
+        self.assertEqual(validate(key),key)
+        self.assertNotIn(key,redact('error '+key,key))
+        with self.assertRaises(ValueError):validate('not a key')
+    @unittest.skipUnless(os.name=='nt','Windows DPAPI')
+    def test_protected_key_roundtrip(self):
+        from key_store import save,load
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as td:
+            p=Path(td)/'key.dpapi'
+            key='test_dummy_key_0123456789'
+            save(p,key)
+            self.assertNotIn(key.encode(),p.read_bytes())
+            self.assertEqual(load(p),key)

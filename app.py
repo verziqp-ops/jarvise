@@ -21,6 +21,8 @@ from listener import route, release_idle
 from context_memory import ContextMemory
 from natural_intent import validate_intent
 from uia_read import scoped_reader, match_point
+import updates
+import key_store
 from view import Panel, Pointer
 from freefall.audio.vad import EnergyVAD, rms_dbfs
 from freefall.act.events import OSEvent
@@ -31,6 +33,7 @@ class Freefall(Panel):
     native_event=Signal(object,object)
     voice_event=Signal(object,object)
     partial_event=Signal(object,object)
+    update_event=Signal(object)
 
     def __init__(self,preview=False):
         super().__init__()
@@ -47,6 +50,15 @@ class Freefall(Panel):
         self.voice_started=0.0
         self.intent_text=''
         self.realtime_connected=False
+        self.gemini_key=''
+        self.key_path=brain.HOME/'gemini-key.dpapi'
+        self.key_error=False
+        if not preview:
+            try:self.gemini_key=key_store.load(self.key_path)
+            except Exception:self.key_error=True
+        self.update_info=None
+        self.update_checking=False
+        self.screen_problem=''
         self.agent=None
         self.worker=None
         self.retired=[]
@@ -94,6 +106,11 @@ class Freefall(Panel):
         self.native_event.connect(self.display_event)
         self.voice_event.connect(self.finish_live_voice)
         self.partial_event.connect(self.finish_partial)
+        self.update_event.connect(self.finish_update)
+        self.update_check.clicked.connect(self.check_updates)
+        self.update_open.clicked.connect(self.open_update)
+        self.key_button.clicked.connect(self.edit_key)
+        self.key_forget.clicked.connect(self.forget_key)
         self.screen_mode.toggled.connect(self.change_screen)
         self.live_mode.toggled.connect(self.change_live)
         self.realtime_mode.clicked.connect(self.start_realtime)
@@ -130,6 +147,7 @@ class Freefall(Panel):
         self.translate()
         self.refresh_targets()
         self.idle_at=time.monotonic()
+        if not preview and '--selftest' not in sys.argv:QTimer.singleShot(1800,self.check_updates)
 
     def t(self,uk,ru):
         return ru if self.language.currentIndex() else uk
@@ -187,6 +205,7 @@ class Freefall(Panel):
         self.gpu.setItemText(0,t('Авто · GPU / CPU','Авто · GPU / CPU'))
         self.gpu.setItemText(1,t('Лише CPU','Только CPU'))
         self.memory_labels()
+        self.cloud_labels()
         self.model_state()
 
     def set_status(self,busy=None):
@@ -211,9 +230,85 @@ class Freefall(Panel):
         elif self.live_enabled:
             live=t('Локальний LIVE: слухає','Локальный LIVE: слушает') if self.stream else t('Локальний LIVE: увімкни мікрофон','Локальный LIVE: включи микрофон')
         else:live=t('Локальний LIVE: вимкнено','Локальный LIVE: выключен')
-        screen=t('Екран: спостереження','Экран: наблюдение') if self.screen_feed else t('Екран: аналіз за запитом','Экран: анализ по запросу')
+        if self.screen_problem:screen=t('Екран: очікує / помилка','Экран: ожидание / ошибка')
+        elif self.screen_feed:screen=t('Екран: спостереження','Экран: наблюдение')
+        else:screen=t('Екран: аналіз за запитом','Экран: анализ по запросу')
         scope=t('Увесь основний екран','Весь основной экран') if self.scope_choice=='desktop' else self.target.currentText()
         self.mode_state.setText(live+' · '+screen+'\n'+scope)
+
+    def configured_key(self):
+        return self.gemini_key or os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY') or ''
+
+    def cloud_labels(self):
+        t=self.t
+        self.key_button.setText(t('Ввести / змінити ключ Gemini','Ввести / изменить ключ Gemini'))
+        self.key_forget.setText(t('Видалити збережений ключ','Удалить сохранённый ключ'))
+        self.key_note.setText(t('Gemini: ключ налаштовано','Gemini: ключ настроен') if self.configured_key() else t('Gemini: ключ не задано. Локальні режими не потребують ключа.','Gemini: ключ не задан. Локальные режимы не требуют ключа.'))
+        if self.key_error:self.key_note.setText(t('Не вдалося прочитати захищений ключ. Введи його знову.','Не удалось прочитать защищённый ключ. Введи его снова.'))
+        self.update_check.setText(t('Перевірити оновлення','Проверить обновления'))
+        self.update_open.setText(t('Відкрити сторінку нової версії','Открыть страницу новой версии'))
+        self.version_note.setText('Jarvis '+updates.VERSION+' · Windows preview')
+
+    def edit_key(self,*_):
+        if self.preview or self.realtime_audio is not None:return
+        from PySide6.QtWidgets import QInputDialog,QLineEdit,QMessageBox
+        self.authorizing=True
+        try:
+            value,ok=QInputDialog.getText(self,'Gemini API key',self.t('Встав свій ключ Gemini. Не надсилай його в чат. Онлайн API може коштувати гроші.','Вставь свой ключ Gemini. Не отправляй его в чат. Онлайн API может стоить денег.'),QLineEdit.Password)
+            if not ok:return
+            try:value=key_store.validate(value)
+            except ValueError:
+                self.key_note.setText(self.t('Неправильний формат ключа.','Неверный формат ключа.'))
+                return
+            remember=QMessageBox.question(self,'Gemini',self.t('Зберегти ключ через захист поточного користувача Windows? Ні — лише до закриття Jarvis.','Сохранить ключ с защитой текущего пользователя Windows? Нет — только до закрытия Jarvis.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+            self.gemini_key=value
+            self.key_error=False
+            try:
+                if remember:key_store.save(self.key_path,value)
+                else:self.key_path.unlink(missing_ok=True)
+            except Exception:
+                self.key_note.setText(self.t('Ключ у пам’яті; зміну збереженого ключа не вдалося виконати.','Ключ в памяти; изменить сохранённый ключ не удалось.'))
+                return
+            self.cloud_labels()
+        finally:self.authorizing=False
+
+    def forget_key(self,*_):
+        if self.preview or self.realtime_audio is not None:return
+        self.gemini_key=''
+        try:self.key_path.unlink(missing_ok=True)
+        except OSError:
+            self.key_note.setText(self.t('Не вдалося видалити захищений файл ключа.','Не удалось удалить защищённый файл ключа.'))
+            return
+        self.key_error=False
+        self.cloud_labels()
+
+    def check_updates(self,*_):
+        if self.preview or self.update_checking:return
+        self.update_checking=True
+        self.update_check.setEnabled(False)
+        self.update_note.setText(self.t('Перевіряю GitHub…','Проверяю GitHub…'))
+        def run():
+            try:value=updates.check()
+            except Exception:value=False
+            if not self.closed.is_set():self.update_event.emit(value)
+        threading.Thread(target=run,daemon=True).start()
+
+    def finish_update(self,value):
+        self.update_checking=False
+        self.update_check.setEnabled(True)
+        self.update_info=value if isinstance(value,dict) and value.get('newer') else None
+        self.update_open.setVisible(bool(self.update_info))
+        if value is False:msg=self.t('Не вдалося перевірити. Перевір інтернет або повтори.','Не удалось проверить. Проверь интернет или повтори.')
+        elif value is None:msg=self.t('Готових Windows-релізів не знайдено.','Готовых Windows-релизов не найдено.')
+        elif self.update_info:msg=self.t('Доступна версія ','Доступна версия ')+value['version']
+        else:msg=self.t('Новішого опублікованого релізу немає.','Более нового опубликованного релиза нет.')
+        self.update_note.setText(msg)
+
+    def open_update(self,*_):
+        if self.update_info:
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            QDesktopServices.openUrl(QUrl(self.update_info['url']))
 
     def model_state(self):
         if self.downloading: return
@@ -428,10 +523,13 @@ class Freefall(Panel):
             self.screen_note.setText(self.t('Спочатку вибери доступне вікно.','Сначала выбери доступное окно.'))
             return
         if not brain.ready():
-            self.stop_screen()
-            self.screen_note.setText(self.t('Для локального аналізу встанови Qwen.','Для локального анализа установи Qwen.'))
+            self.stop_screen(uncheck=False)
+            self.screen_problem='model missing'
+            self.screen_note.setText(self.t('Очікую Qwen. Встанови модель у налаштуваннях (2,28 ГБ).','Ожидаю Qwen. Установи модель в настройках (2,28 ГБ).'))
+            self.update_mode_status()
             return
         self.stop_screen(uncheck=False)
+        self.screen_problem=''
         self.observed_revision=-1
         self.observe_after=0.0
         # Freeze scope for the lifetime of this opt-in capture. Never fall back.
@@ -444,6 +542,7 @@ class Freefall(Panel):
         feed,self.screen_feed=self.screen_feed,None
         if feed:feed.stop()
         if uncheck:
+            self.screen_problem=''
             self.screen_mode.blockSignals(True)
             self.screen_mode.setChecked(False)
             self.screen_mode.blockSignals(False)
@@ -454,11 +553,13 @@ class Freefall(Panel):
         if not feed:return
         revision,im,stamp,error=feed.snapshot()
         if error:
-            self.stop_screen()
-            self.screen_note.setText(self.t('Захоплення зупинено: ','Захват остановлен: ')+error[:100])
-            if self.observing:self.abort(keep_mic=True)
-            self.set_status()
+            self.screen_problem=error
+            self.screen_note.setText(self.t('Захоплення: повторюю · ','Захват: повторяю · ')+error[:120])
+            self.update_mode_status()
             return
+        if self.screen_problem and im is not None and not self.observing and time.monotonic()>=self.observe_after:
+            self.screen_problem=''
+            self.update_mode_status()
         now=time.monotonic()
         # A task always has priority. Observation itself can never issue input.
         if (im is None or now-stamp>2 or revision==self.observed_revision or
@@ -471,7 +572,7 @@ class Freefall(Panel):
         self.observing=True
         self.screen_note.setText(self.t('Екран · аналізую зміни…','Экран · анализирую изменения…'))
         self.work('observe',lambda token:self.bot.ask(
-            'Describe the visible screen in one short sentence, only factual visible content. No instructions, no actions, no private values.',lang,background.jpeg(im.copy()),False,token))
+            'Describe the visible screen in one short sentence, only factual visible content. No instructions, no actions, no private values.',lang,background.jpeg(im.copy()),'observe',token))
 
     def cancel_partial(self):
         if self.partial_token:self.partial_token.set()
@@ -521,9 +622,10 @@ class Freefall(Panel):
             self.say(self.t('Спочатку встанови локальну Qwen для планувальника.','Сначала установи локальную Qwen для планировщика.'))
             self.tab(1)
             return
-        key=os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
+        key=self.configured_key()
         if not key:
-            self.say(self.t('Realtime потребує налаштованого GEMINI_API_KEY. Локальний LIVE працює без нього.','Realtime требует настроенного GEMINI_API_KEY. Локальный LIVE работает без него.'))
+            self.say(self.t('Відкрий налаштування → ключ Gemini. Локальний LIVE працює без нього.','Открой настройки → ключ Gemini. Локальный LIVE работает без него.'))
+            self.tab(1)
             return
         try:target=native_client.executable(self.bound)
         except Exception as exc:
@@ -619,7 +721,7 @@ class Freefall(Panel):
         try:
             import sounddevice as sd
             self.audio=queue.Queue(maxsize=60)
-            self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
+            self.vad=EnergyVAD(hangover_ms=300,max_utterance_s=16)
             def feed(data,frames,stamp,flags):
                 if not self.authorizing and (not self.busy or self.live_enabled or self.observing) and not self.voice_token:
                     try: self.audio.put_nowait(bytes(data))
@@ -664,8 +766,9 @@ class Freefall(Panel):
                 self.cursor.hide()
                 self.fault(exc)
         if self.stream and (not self.busy or self.live_enabled or self.observing) and not self.voice_token:
-            while not self.audio.empty():
-                pcm=self.audio.get_nowait()
+            for _ in range(12):
+                try:pcm=self.audio.get_nowait()
+                except queue.Empty:break
                 self.pulse.level=max(0,(rms_dbfs(pcm)+55)/45)
                 for ev in self.vad.feed(pcm,emit_speech=False):
                     if ev.kind=='start' and (self.live_enabled or self.screen_feed):
@@ -684,7 +787,7 @@ class Freefall(Panel):
                         return
             if self.live_enabled and self.voice_speaking and not self.partial_token:
                 chunk=self.vad.utterance()
-                if len(chunk)>=64000 and time.monotonic()-self.partial_at>=3:
+                if brain.partial_worthwhile() and len(chunk)>=128000 and time.monotonic()-self.partial_at>=5:
                     self.start_partial(chunk,'auto' if self.detect.isChecked() else self.lang(),self.turbo.isChecked())
         self.tick_repeat()
         self.tick_screen()
@@ -799,6 +902,7 @@ class Freefall(Panel):
                 self.turbo.setChecked(True)
                 self.changed()
             self.model_state()
+            if result and self.screen_mode.isChecked() and not self.screen_feed and brain.ready():self.change_screen(True)
             if not result: self.modelnote.setText(self.t('Перевір мережу та місце на E: і повтори.','Проверь сеть и место на E: и повтори.'))
             return
         if token is not self.cancel or token.is_set():return
@@ -809,13 +913,18 @@ class Freefall(Panel):
             self.set_status()
             if self.screen_feed:
                 if isinstance(result,Exception):
-                    self.stop_screen()
-                    self.screen_note.setText(self.t('Аналіз екрана зупинено.','Анализ экрана остановлен.'))
-                else:self.screen_note.setText('LIVE · '+str(result)[:220])
+                    self.screen_problem=type(result).__name__
+                    self.observed_revision=-1
+                    self.observe_after=time.monotonic()+15
+                    self.screen_note.setText(self.t('Qwen: повтор через 15 с · ','Qwen: повтор через 15 с · ')+type(result).__name__)
+                elif not self.screen_feed.snapshot()[3]:
+                    self.screen_problem=''
+                    self.screen_note.setText('LIVE · '+str(result)[:220])
+                self.update_mode_status()
             return
         if kind=='realtime':
             self.abort()
-            if isinstance(result,Exception):self.fault(result)
+            if isinstance(result,Exception):self.fault(RuntimeError(key_store.redact(result,self.configured_key())))
             else:self.say(self.t('Realtime завершено.','Realtime завершено.'))
             return
         if kind=='native':
@@ -879,7 +988,7 @@ class Freefall(Panel):
         if self.stream:
             self.voice_speaking=False
             self.audio=queue.Queue(maxsize=60)
-            self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
+            self.vad=EnergyVAD(hangover_ms=300,max_utterance_s=16)
         self.edit.hide()
         self.line.clear()
         if self.live_enabled or self.observing:self.dispatch_live(text)
@@ -1047,6 +1156,7 @@ class Freefall(Panel):
 
     def display_event(self,token,value):
         if self.native_active and token is self.cancel and not token.is_set():
+            if isinstance(value,str):value=key_store.redact(value,self.configured_key())
             if isinstance(value,str) and value.startswith('REALTIME · '):
                 self.realtime_connected=True
                 self.update_mode_status()

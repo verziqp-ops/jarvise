@@ -370,3 +370,18 @@ class TestContextMemory(unittest.TestCase):
     def test_listener_recall_is_read_only(self):
         from listener import route
         self.assertEqual(route('попереднє завдання'),('recall',''))
+
+
+class TestScreenRetry(unittest.TestCase):
+    def test_recovers_after_capture_error(self):
+        from local_live import ScreenFeed
+        from PIL import Image
+        f=ScreenFeed(lambda:Image.new('RGB',(100,100),'white'))
+        f.sample()
+        old=f.revision
+        f.error='temporary'
+        f.image=None
+        f.sample()
+        self.assertIsNone(f.snapshot()[3])
+        self.assertEqual(f.revision,old+1)
+        f.stop()
