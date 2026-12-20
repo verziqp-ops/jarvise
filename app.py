@@ -13,6 +13,7 @@ import native_client
 import control
 import background
 from session import Agent
+from planner import FullPlanner
 from live_actions import RepeatAction, repeat_text, is_stop
 from local_live import ScreenFeed
 from recovery import StaleTarget
@@ -34,6 +35,7 @@ class Freefall(Panel):
         self.bot=brain.Brain()
         self.cursor=Pointer()
         self.stream=self.bound=self.pending=None
+        self.pending_text=None
         self.history=[]
         self.agent=None
         self.worker=None
@@ -283,6 +285,7 @@ class Freefall(Panel):
 
     def clear_pending(self,hide_cursor=False):
         self.pending=None
+        self.pending_text=None
         self.approve.hide()
         self.reject.hide()
         if hide_cursor or not self.bound:self.cursor.hide()
@@ -743,8 +746,7 @@ class Freefall(Panel):
             # Multi-step actions use the real upstream background client.
             # Never silently expand the selected app's capture/input scope.
             if self.secondary and self.bound and (
-                    (actions and actions[0][0] in ('task','images','web','video')) or
-                    (not actions and control.action_request(text))):
+                    actions and actions[0][0] in ('images','web','video')):
                 self.original(text,mode='background')
                 return
             if not actions or actions[0][0] in ('point','locate','screen','task'):
@@ -865,7 +867,8 @@ class Freefall(Panel):
             self.busy=True
             self.say(self.t('Планую перший крок…','Планирую первый шаг…'))
             self.set_status('FREEFALL   /   QWEN3-VL')
-            self.agent=Agent(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab).start()
+            self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,self.bound.image if self.secondary else ImageGrab.grab,
+                focus=self.bound.focused_edit if self.secondary else None).start()
             return
         self.shot=None
         if kind!='answer':
@@ -903,6 +906,9 @@ class Freefall(Panel):
         if not self.agent:return
         try: kind,result=self.agent.outbox.get_nowait()
         except queue.Empty:return
+        if kind=='planner_message':
+            self.say(str(result)[:400])
+            return
         self.busy=False
         self.set_status()
         self.idle_at=time.monotonic()
@@ -915,6 +921,7 @@ class Freefall(Panel):
         self.clear_pending()
         self.shot=None
         if kind=='error':self.fault(result)
+        elif result.status=='asked':self.say(str(result.summary)[:400])
         elif result.status=='done' and result.verified_p and result.verified_p>=.5:
             self.say(self.t('Перевірено на екрані. ','Проверено на экране. ')+result.summary)
         else:
@@ -922,8 +929,12 @@ class Freefall(Panel):
             self.say(self.t('Не вдалося підтвердити результат. ','Не удалось подтвердить результат. ')+str(detail)[:300])
 
     def mark(self,result,kind):
+        self.pending_text=None
         if kind in ('task','repeat'):
-            op,p,self.shot=result
+            op,p,self.shot=result[:3]
+            if op=='type':
+                if kind!='task' or not self.bound or len(result)!=4:raise ValueError('unsupported typing scope')
+                self.pending_text=result[3]
         else:
             op='click'
             p=control.location(result,*self.shot.size)
@@ -932,9 +943,15 @@ class Freefall(Panel):
         self.verify(p)
         self.native_pointer=False
         if self.bound:
-            point=self.bound.shift(p)
-            target=self.bound.child()
+            if op=='type':
+                target,focus_pos=self.bound.focused_edit()
+                if p!=focus_pos:raise StaleTarget('focused field moved')
+                point=self.bound.shift(p)
+            else:
+                point=self.bound.shift(p)
+                target=self.bound.child()
         else:
+            if op=='type':raise ValueError('typing needs a selected window')
             point=p
             target=self.desktop.target(p)
         self.cursor.place(point)
@@ -943,7 +960,8 @@ class Freefall(Panel):
             self.say(self.t('Позначив місце стрілкою.','Отметил место стрелкой.'))
             return
         self.pending=(time.monotonic()+25,p,target,kind,op)
-        action={'click':self.t('Клік','Клик'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
+        action={'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
+        if op=='type':action+=': '+repr(self.pending_text)
         if kind=='repeat':
             self.say(action+' · '+self.t('Повторювати раз на секунду? Перевір ціль. Не використовуй для покупок, видалень чи переказів. Esc — стоп.','Повторять раз в секунду? Проверь цель. Не используй для покупок, удаления или переводов. Esc — стоп.'))
         else:self.say(action+' · '+self.t('Перевір стрілку. Скажи «підтверджую» або «стоп».','Проверь стрелку. Скажи «подтверждаю» или «стоп».'))
@@ -954,14 +972,18 @@ class Freefall(Panel):
     def confirm(self):
         if not self.pending:return
         deadline,p,target,kind,op=self.pending
+        text=self.pending_text
         self.clear_pending()
         try:
             if time.monotonic()>deadline:raise ValueError('approval expired')
             try:
                 self.verify(p)
                 if self.bound:
-                    self.bound.shift(p)
-                    if self.bound.child()!=target:raise StaleTarget('window child changed')
+                    if op=='type':
+                        if self.bound.focused_edit()!=(target,p):raise StaleTarget('focused field changed')
+                    else:
+                        self.bound.shift(p)
+                        if self.bound.child()!=target:raise StaleTarget('window child changed')
                 elif self.desktop.target(p)!=target:raise StaleTarget('window target changed')
             except StaleTarget:
                 if kind=='task' and self.agent:
@@ -970,10 +992,15 @@ class Freefall(Panel):
                 raise
             # Do not retry exceptions from mouse(): an input may already have
             # been posted. Only the pre-input checks above permit recovery.
-            motion='click' if op=='click' else 'scroll'
-            n={'click':1,'down':-3,'up':3}[op]
-            if self.bound:self.bound.mouse(motion,n,target)
-            else:self.desktop.mouse(motion,n,p,target)
+            if op=='type':
+                if not self.bound or not self.agent or not text or not text.isprintable() or len(text)>400:
+                    raise ValueError('unsupported typing')
+                self.bound.typing(text,self.agent.cancel,expected=target)
+            else:
+                motion='click' if op in ('click','double') else 'scroll'
+                n={'click':1,'double':2,'down':-3,'up':3}[op]
+                if self.bound:self.bound.mouse(motion,n,target)
+                else:self.desktop.mouse(motion,n,p,target)
             reference=self.shot
             self.shot=None
             if kind=='repeat':

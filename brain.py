@@ -162,6 +162,20 @@ class Brain:
                     if backend=='CPU':raise
             raise RuntimeError('No model engine') from last
 
+    async def planner_stream(self,messages,images,cancelled):
+        import asyncio
+        from contextlib import aclosing
+        from freefall.providers.openai_compatible import OpenAICompatibleProvider
+        await asyncio.to_thread(self.start,cancelled)
+        if cancelled.is_set():return
+        provider=OpenAICompatibleProvider('Qwen3-VL-2B-Instruct',self.token,self.url+'/v1')
+        async with aclosing(provider.stream(messages,images=images,max_tokens=200)) as stream:
+            async for chunk in stream:
+                if cancelled.is_set():return
+                yield chunk
+        if not cancelled.is_set() and not provider.timing.truncated:
+            yield '\n'
+
     def ask(self, text, lang, image, point, cancelled, context=()):
         self.start(cancelled)
         language = 'Ukrainian' if lang=='uk' else 'Russian'

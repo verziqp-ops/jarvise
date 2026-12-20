@@ -196,3 +196,58 @@ class TestRecovery(unittest.TestCase):
         self.assertEqual(name,'finished',repr(result))
         self.assertEqual(a.history,[])
         self.assertEqual(result.status,'stopped')
+
+class TestFullPlanner(unittest.TestCase):
+    def test_command_allowlist(self):
+        from planner import allowed_line
+        self.assertEqual(allowed_line('click 10 20 left x2'),'double 10 20')
+        self.assertEqual(allowed_line('scroll 10 20 0 900'),'scroll 10 20 0 360')
+        self.assertEqual(allowed_line('wait 9000'),'wait 3000')
+        self.assertEqual(allowed_line('inspect 10 20 30 40'),'inspect 10 20 30 40')
+        self.assertIsNone(allowed_line('type "hello"'))
+        self.assertEqual(allowed_line('type "hello"',True),'type "hello"')
+        for line in ('open "cmd"','press win+r','hold mouse left','click 20 20 right','click 2000 20','scroll 10 20 1 2','type ""','task add "other"'):
+            self.assertIsNone(allowed_line(line,True),line)
+
+    def test_upstream_context_and_one_action_per_turn(self):
+        from planner import FullPlanner
+        calls=[]
+        answers=iter(['click 500 500\nclick 700 500\n','done "OK"\n'])
+        class Model:
+            async def planner_stream(self,messages,images,cancel):
+                calls.append((messages,images))
+                yield next(answers)
+            def ask(self,*args):return '{"complete":true}'
+        state=['white']
+        agent=FullPlanner(Model(),'Open settings','uk',True,lambda:Image.new('RGB',(800,600),state[0]))
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,step=agent.outbox.get(timeout=15)
+        self.assertEqual(kind,'step',repr(step))
+        self.assertEqual(step[:2],('click',(400,300)))
+        self.assertEqual(len(agent.history),0)
+        state[0]='blue'
+        agent.inbox.put(True)
+        kind,result=agent.outbox.get(timeout=15)
+        self.assertEqual(kind,'finished',repr(result))
+        self.assertEqual(result.status,'done')
+        self.assertEqual(len(agent.history),1)
+        self.assertEqual(len(calls),2)
+        self.assertIn('JARVIS CLIENT CAPABILITIES',calls[0][0][0].content)
+        self.assertTrue(calls[0][1])
+        self.assertNotEqual(calls[0][1][0].jpeg,calls[1][1][0].jpeg)
+
+    def test_invalid_reply_recovers_without_input(self):
+        from planner import FullPlanner
+        replies=iter(['open "cmd"\n','click 500 500\n'])
+        class Model:
+            async def planner_stream(self,messages,images,cancel):yield next(replies)
+        agent=FullPlanner(Model(),'Find settings','uk',True,lambda:Image.new('RGB',(800,600),'white'))
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,step=agent.outbox.get(timeout=15)
+        self.assertEqual(kind,'step',repr(step))
+        self.assertEqual(agent.history,[])
+        agent.stop()
+        agent.outbox.get(timeout=15)
+        self.assertEqual(agent.history,[])

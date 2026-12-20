@@ -106,16 +106,30 @@ class Bound:
                 self.g.PostMessage(h,0x203 if i else 0x201,1,pos)
                 self.g.PostMessage(h,0x202,0,pos)
 
-    def typing(self,text,cancelled):
+    def focused_edit(self):
         info=GuiInfo()
         info.size=ct.sizeof(info)
         if not self.u.GetGUIThreadInfo(self.tid,ct.byref(info)) or not info.focus:
             raise ValueError('select input')
         self.check(info.focus)
-        if 'edit' not in self.g.GetClassName(info.focus).lower():
+        cls=self.g.GetClassName(info.focus).lower()
+        if not (cls=='edit' or cls.startswith('richedit')):
             raise ValueError('unsupported input')
+        style=self.g.GetWindowLong(info.focus,-16)
+        if style & (0x20|0x800) or not self.g.IsWindowEnabled(info.focus):
+            raise ValueError('protected or read-only input')
+        l,t,r,b=self.g.GetWindowRect(info.focus)
+        pos=self.g.ScreenToClient(self.hwnd,((l+r)//2,(t+b)//2))
+        w,h=self.size()
+        if not (0<=pos[0]<w and 0<=pos[1]<h):raise ValueError('input outside target')
+        return info.focus,pos
+
+    def typing(self,text,cancelled,expected=None):
+        focus,_=self.focused_edit()
+        if expected is not None and focus!=expected:raise ValueError('focus changed')
         for unit in memoryview(text.encode('utf-16-le')).cast('H'):
-            if cancelled.is_set(): return
-            self.check(info.focus)
-            self.g.PostMessage(info.focus,0x102,unit,1)
-            time.sleep(.007)
+            if cancelled.is_set():return
+            current,_=self.focused_edit()
+            if current!=focus:raise ValueError('focus changed')
+            self.g.PostMessage(focus,0x102,unit,1)
+            if expected is None:time.sleep(.007)

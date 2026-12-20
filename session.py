@@ -19,6 +19,7 @@ from freefall.commands import quote
 from control import location
 
 class Agent(LocalDecider):
+    max_turns=10
     name='local:Qwen3-VL-2B'
     model='Qwen3-VL-2B'
     supports_images=True
@@ -114,12 +115,20 @@ class Agent(LocalDecider):
             return ExecResult(cmd,error='not supported')
         a=cmd.args
         op='click' if cmd.verb=='click' else ('down' if a['dy']>0 else 'up')
-        pos=tuple(min(n-1,round((a[k]+.5)*n/d)) for k,n,d in zip(('x','y'),self.original.size,(frame.width,frame.height)))
+        return await self.execute_step(cmd,op,self.map_pos(cmd,frame))
+
+    def map_pos(self,cmd,frame):
+        a=cmd.args
+        return tuple(min(n-1,round((a[k]+.5)*n/d)) for k,n,d in zip(('x','y'),self.original.size,(frame.width,frame.height)))
+
+    async def execute_step(self,cmd,op,pos,text=None):
+        if self.cancel.is_set():return ExecResult(cmd,error='cancel')
         step=(op,pos)
         if len(self.history)>=self.recovery.max_actions or self.recovery.repeated(op,pos,self.original):
             self.kill.trigger('repeat or limit')
             return ExecResult(cmd,error='repeat or limit')
-        self.outbox.put(('step',(op,pos,self.original)))
+        payload=(op,pos,self.original) if text is None else (op,pos,self.original,text)
+        self.outbox.put(('step',payload))
         while not self.cancel.is_set():
             try:
                 approved=self.inbox.get_nowait()
@@ -148,7 +157,7 @@ class Agent(LocalDecider):
 
     async def run(self):
         deadline=time.monotonic()+600
-        turns=10
+        turns=self.max_turns
         while True:
             if self.cancel.is_set():raise InterruptedError
             self.retry_stale=False
