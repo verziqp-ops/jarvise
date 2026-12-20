@@ -20,6 +20,7 @@ class ScreenFeed:
         im=self.capture()
         if self.cancel.is_set():return
         with self.lock:
+            if self.cancel.is_set():return
             fraction,_=diff_box(self.changed,im)
             if self.changed is None or fraction>=.003:
                 self.revision+=1

@@ -111,7 +111,7 @@ class TestRealtimeBridge(unittest.IsolatedAsyncioTestCase):
         s.live_stop=AsyncMock()
         s.stop=AsyncMock()
         hub=SimpleNamespace(sessions=[s])
-        def ready(msg):audio.put(b'\\x00\\x00'*480)
+        def ready(msg):audio.put(bytes(960))
         job=asyncio.create_task(stream(hub,audio,stop,'notepad.exe',ready))
         await asyncio.sleep(.1)
         stop.set()

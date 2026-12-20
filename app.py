@@ -459,7 +459,7 @@ class Freefall(Panel):
             self.audio=queue.Queue(maxsize=60)
             self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
             def feed(data,frames,stamp,flags):
-                if not self.authorizing and (not self.busy or self.live_enabled) and not self.voice_token:
+                if not self.authorizing and (not self.busy or self.live_enabled or self.observing) and not self.voice_token:
                     try: self.audio.put_nowait(bytes(data))
                     except queue.Full: pass
             self.stream=sd.RawInputStream(device=self.device.currentData(),samplerate=16000,channels=1,
@@ -496,12 +496,12 @@ class Freefall(Panel):
                 self.bound=None
                 self.cursor.hide()
                 self.fault(exc)
-        if self.stream and (not self.busy or self.live_enabled) and not self.voice_token:
+        if self.stream and (not self.busy or self.live_enabled or self.observing) and not self.voice_token:
             while not self.audio.empty():
                 pcm=self.audio.get_nowait()
                 self.pulse.level=max(0,(rms_dbfs(pcm)+55)/45)
                 for ev in self.vad.feed(pcm,emit_speech=False):
-                    if ev.kind=='start' and self.live_enabled:
+                    if ev.kind=='start' and (self.live_enabled or self.screen_feed):
                         self.voice_speaking=True
                         self.partial_at=0.0
                     if ev.kind=='end':
@@ -509,7 +509,7 @@ class Freefall(Panel):
                         self.cancel_partial()
                         lang='auto' if self.detect.isChecked() else self.lang()
                         turbo=self.turbo.isChecked()
-                        if self.live_enabled:self.start_live_voice(ev.pcm,lang,turbo)
+                        if self.live_enabled or self.observing:self.start_live_voice(ev.pcm,lang,turbo)
                         else:self.work('voice',lambda _:brain.transcribe(ev.pcm,lang,turbo))
                         return
             if self.live_enabled and self.voice_speaking and not self.partial_token:
@@ -665,6 +665,7 @@ class Freefall(Panel):
         if self.voice_token:
             self.voice_token.set()
             self.voice_token=None
+        if self.stream:
             self.voice_speaking=False
             self.audio=queue.Queue(maxsize=60)
             self.vad=EnergyVAD(hangover_ms=420,max_utterance_s=16)
