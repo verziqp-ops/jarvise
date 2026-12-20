@@ -191,6 +191,8 @@ class Panel(QWidget):
         self.engine=QComboBox()
         self.engine.addItems(['Freefall','Guide','Dry run','Background'])
         self.home.addWidget(self.engine)
+        self.realtime_mode=button('Realtime Live · Gemini (online)','mode')
+        self.home.addWidget(self.realtime_mode)
         self.live_mode=button('LIVE','mode')
         self.repeat_mode=button('Repeat','mode')
         for b in (self.live_mode,self.repeat_mode):

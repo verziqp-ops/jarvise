@@ -95,3 +95,28 @@ class TestCursorLifecycle(unittest.TestCase):
         ui.cursor.hide.assert_not_called()
         Freefall.clear_pending(ui,hide_cursor=True)
         ui.cursor.hide.assert_called_once()
+
+class TestRealtimeBridge(unittest.IsolatedAsyncioTestCase):
+    async def test_private_stream_and_cancel(self):
+        import asyncio, queue, threading
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock,Mock
+        from realtime_bridge import stream
+        stop=threading.Event()
+        audio=queue.Queue()
+        agent=SimpleNamespace(backend=SimpleNamespace(name='fake:fixture'),feed_audio=Mock())
+        frame=SimpleNamespace(meta={'region':[0,0,100,100]})
+        s=SimpleNamespace(owner=True,private_capture=True,mode='background',target_app='notepad.exe',ring=SimpleNamespace(newest=lambda:frame),live=None)
+        s.live_start=AsyncMock(side_effect=lambda **kw:setattr(s,'live',agent))
+        s.live_stop=AsyncMock()
+        s.stop=AsyncMock()
+        hub=SimpleNamespace(sessions=[s])
+        def ready(msg):audio.put(b'\\x00\\x00'*480)
+        job=asyncio.create_task(stream(hub,audio,stop,'notepad.exe',ready))
+        await asyncio.sleep(.1)
+        stop.set()
+        await asyncio.wait_for(job,2)
+        s.live_start.assert_awaited_once_with(speak=False)
+        self.assertEqual(len(agent.feed_audio.call_args.args[0]),1440)
+        s.live_stop.assert_awaited_once()
+        s.stop.assert_awaited_once()

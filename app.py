@@ -37,6 +37,7 @@ class Freefall(Panel):
         self.retired=[]
         self.replacement=None
         self.live_enabled=False
+        self.realtime_audio=None
         self.voice_token=None
         self.voice_speaking=False
         self.authorizing=False
@@ -66,6 +67,7 @@ class Freefall(Panel):
         self.native_event.connect(self.display_event)
         self.voice_event.connect(self.finish_live_voice)
         self.live_mode.toggled.connect(self.change_live)
+        self.realtime_mode.clicked.connect(self.start_realtime)
         self.repeat_mode.toggled.connect(self.change_repeat)
         self.stop_live.clicked.connect(self.abort)
         self.native_active=False
@@ -139,6 +141,7 @@ class Freefall(Panel):
         self.refresh.setVisible(True)
         self.live_mode.setText(t('LIVE · голос під час роботи','LIVE · голос во время работы'))
         self.repeat_mode.setText(t('Повторювати до зупинки','Повторять до остановки'))
+        self.realtime_mode.setText('Realtime Live · Gemini (online)')
         self.stop_live.setText(t('СТОП · Esc','СТОП · Esc'))
         self.approve.setText(t('Підтвердити','Подтвердить'))
         self.reject.setText(t('Скасувати','Отмена'))
@@ -258,6 +261,53 @@ class Freefall(Panel):
             self.abort()
         self.set_status()
 
+    def start_realtime(self,*_):
+        from PySide6.QtWidgets import QMessageBox
+        if self.realtime_audio is not None:
+            self.abort()
+            return
+        if self.preview or self.busy or self.agent or self.pending or self.repeat_action:return
+        if not self.secondary or not self.bound:
+            self.say(self.t('Realtime: вибери конкретне вікно в налаштуваннях.','Realtime: выбери конкретное окно в настройках.'))
+            self.tab(1)
+            return
+        if not brain.ready():
+            self.say(self.t('Спочатку встанови локальну Qwen для планувальника.','Сначала установи локальную Qwen для планировщика.'))
+            self.tab(1)
+            return
+        key=os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
+        if not key:
+            self.say(self.t('Realtime потребує налаштованого GEMINI_API_KEY. Локальний LIVE працює без нього.','Realtime требует настроенного GEMINI_API_KEY. Локальный LIVE работает без него.'))
+            return
+        try:target=native_client.executable(self.bound)
+        except Exception as exc:
+            self.fault(exc)
+            return
+        notice=self.t('Google отримуватиме голос і зображення вікон процесу ','Google будет получать голос и изображения окон процесса ')+target+'\n'+self.t('Можлива оплата API. Закрий інші вікна цієї програми, приватні дані та вкладки. Режим діє до Esc або завершення сеансу. Дозволити?','Возможна оплата API. Закрой другие окна программы, личные данные и вкладки. Режим работает до Esc или завершения сеанса. Разрешить?')
+        if QMessageBox.question(self,'Gemini Realtime Live',notice,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        self.abort()
+        audio=queue.Queue(maxsize=60)
+        self.realtime_audio=audio
+        self.native_active=True
+        self.realtime_mode.setText('Realtime Live · STOP')
+        self.line.setEnabled(False)
+        self.send.setEnabled(False)
+        try:
+            import sounddevice as sd
+            def feed(data,frames,stamp,flags):
+                if self.realtime_audio is not audio:return
+                try:audio.put_nowait(bytes(data))
+                except queue.Full:pass
+            self.stream=sd.RawInputStream(device=self.device.currentData(),samplerate=16000,channels=1,dtype='int16',blocksize=480,callback=feed)
+            self.stream.start()
+        except Exception as exc:
+            self.abort()
+            self.fault(exc)
+            return
+        lang=self.lang()
+        self.say('Realtime · connecting…')
+        self.work('realtime',lambda token:native_client.run_realtime(self.bot,lang,target,token,lambda value:self.native_event.emit(token,value),audio,key))
+
     def close_mic(self):
         if self.voice_token:
             self.voice_token.set()
@@ -268,6 +318,13 @@ class Freefall(Panel):
             self.stream=None
 
     def abort(self,*_,keep_mic=False):
+        was_realtime=self.realtime_audio is not None
+        self.realtime_audio=None
+        if was_realtime:
+            self.realtime_mode.setText('Realtime Live · Gemini (online)')
+            self.line.setEnabled(True)
+            self.send.setEnabled(True)
+            keep_mic=False
         self.native_active=False
         self.native_pointer=False
         self.replacement=None
@@ -290,6 +347,9 @@ class Freefall(Panel):
         self.reply.setText(self.t('Зупинено.','Остановлено.'))
 
     def listen(self,*_):
+        if self.realtime_audio is not None:
+            self.abort()
+            return
         if self.stream:
             if self.live_enabled:
                 self.close_mic()
@@ -324,7 +384,7 @@ class Freefall(Panel):
                     if key!=27 or self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement:
                         fn()
             else: self.hotkeys.discard(key)
-        if self.authorizing:return
+        if self.authorizing or self.realtime_audio is not None:return
         self.poll_agent()
         self.retired=[thread for thread in self.retired if thread.is_alive()]
         if self.replacement and not self.retired:
@@ -423,7 +483,7 @@ class Freefall(Panel):
     def work(self,kind,fn):
         self.busy=True
         self.cancel=token=threading.Event()
-        self.set_status(self.t('РОЗПІЗНАЮ…','РАСПОЗНАЮ…') if kind=='voice' else 'QWEN3-VL   /   …')
+        self.set_status('REALTIME · CONNECTING' if kind=='realtime' else (self.t('РОЗПІЗНАЮ…','РАСПОЗНАЮ…') if kind=='voice' else 'QWEN3-VL   /   …'))
         def task():
             try: result=fn(token)
             except Exception as exc: result=exc
@@ -442,6 +502,11 @@ class Freefall(Panel):
             return
         if token is not self.cancel or token.is_set():return
         self.busy=False
+        if kind=='realtime':
+            self.abort()
+            if isinstance(result,Exception):self.fault(result)
+            else:self.say(self.t('Realtime завершено.','Realtime завершено.'))
+            return
         if kind=='native':
             self.native_active=False
             if not self.bound:self.cursor.hide()

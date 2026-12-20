@@ -38,11 +38,13 @@ def fetch(name):
             if n==3: raise
             time.sleep(4)
 
+from patch_realtime import apply as patch_live
+patch_live("original/clients/core/src/runner.rs")
 subprocess.run(["cargo","build","--manifest-path","original/clients/Cargo.toml","--locked","-p","freefall-windows","--bin","freefall-windows","--release","--target-dir","rust-out"],check=True)
 Path("deps").mkdir(exist_ok=True)
 with ThreadPoolExecutor(3) as pool:
     list(pool.map(fetch,assets))
-subprocess.run([sys.executable,"-m","PyInstaller","--noconfirm","--windowed","--onedir","--noupx","--name","FreefallUI","--collect-all","_sounddevice_data","--hidden-import","_cffi_backend","--collect-data","freefall","--hidden-import","freefall.providers.openai_compatible","entry.py"],check=True)
+subprocess.run([sys.executable,"-m","PyInstaller","--noconfirm","--windowed","--onedir","--noupx","--name","FreefallUI","--collect-all","_sounddevice_data","--hidden-import","_cffi_backend","--collect-data","freefall","--hidden-import","freefall.providers.openai_compatible","--hidden-import","freefall.live.interactions","--hidden-import","freefall.live.gemini","--hidden-import","freefall.live.fake","entry.py"],check=True)
 out = Path("dist/FreefallUI")
 with zipfile.ZipFile("payload.zip","w",compression=zipfile.ZIP_DEFLATED,compresslevel=3) as payload:
     for path in out.rglob('*'):
