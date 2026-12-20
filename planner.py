@@ -6,6 +6,7 @@ shell, global keyboard shortcuts, or unapproved mutations.
 import asyncio
 import json
 from contextlib import aclosing
+from freefall.brain import Brain
 from freefall.commands import Command, parse_line, quote
 from freefall.act.executor import ExecResult
 from freefall.decide.base import Answer
@@ -34,9 +35,17 @@ def allowed_line(line, can_type=False):
         return None
     return cmd.raw
 
+class FreshFrameBrain(Brain):
+    async def _turn(self,turn):
+        # The upstream context builder and line parser must see the same
+        # freshly captured frame, not a screenshot from the prior action.
+        self.provider.frame()
+        return await super()._turn(turn)
+
 class FullPlanner(Agent):
     """Uses upstream prompt, context, line parser, dispatch and verification."""
     max_turns=16
+    engine_class=FreshFrameBrain
 
     def __init__(self,model,task,language,bound,capture,focus=None):
         super().__init__(model,task,language,bound,capture)
@@ -69,10 +78,14 @@ class FullPlanner(Agent):
                     if self.cancel.is_set():return
                     buffer+=chunk
                     if len(buffer)>4096:break
-                    if '\n' in buffer:
-                        first=buffer.split('\n',1)[0].strip()
-                        if first:line=allowed_line(first,self.focus is not None);break
-                        buffer=buffer.split('\n',1)[1]
+                    while '\n' in buffer:
+                        first,buffer=buffer.split('\n',1)
+                        if first.strip():
+                            line=allowed_line(first,self.focus is not None)
+                            break
+                    else:
+                        continue
+                    break
             if line:
                 cmd=parse_line(line,width=1001,height=1001)
                 if cmd.verb in ('click','double','scroll'):

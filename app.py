@@ -743,8 +743,8 @@ class Freefall(Panel):
                 self.original(text)
                 return
             actions=control.parse(text)
-            # Multi-step actions use the real upstream background client.
-            # Never silently expand the selected app's capture/input scope.
+            # Preserve native private browser routing; general complex tasks
+            # use the local planner without expanding the capture/input scope.
             if self.secondary and self.bound and (
                     actions and actions[0][0] in ('images','web','video')):
                 self.original(text,mode='background')

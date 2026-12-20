@@ -20,6 +20,7 @@ from control import location
 
 class Agent(LocalDecider):
     max_turns=10
+    engine_class=Brain
     name='local:Qwen3-VL-2B'
     model='Qwen3-VL-2B'
     supports_images=True
@@ -164,7 +165,7 @@ class Agent(LocalDecider):
             self.frame()
             # Preserve the upstream gate and per-action approval. Only an
             # explicit pre-input stale-target response permits a new run.
-            engine=Brain(provider=self,decider=self,executor=self,ring=self.ring,
+            engine=self.engine_class(provider=self,decider=self,executor=self,ring=self.ring,
                 gate=SafetyGate(self,live=True,platform='windows'),clock=self.clock,killswitch=self.kill,
                 config=BrainConfig(max_turns=turns,max_seconds=max(.1,deadline-time.monotonic()),dry_run=False,language=self.lang,
                     background=self.bound,platform='windows',coordinate_space='norm1000',
