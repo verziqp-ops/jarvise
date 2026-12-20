@@ -14,7 +14,7 @@ from freefall.act.executor import ExecResult
 from freefall.decide.base import Answer
 from freefall.types import Message
 from session import Agent
-from window_input import text_ok
+from window_input import text_ok, EDIT_KEYS, edit_key_line
 from grounding import named_target, label_name, unique_center, grid_point, to_grid, crop_box, checked_crop, response_object, corroborated_center
 
 def allowed_line(line, can_type=False, can_drag=False, can_enter=False,window_input=False):
@@ -22,13 +22,16 @@ def allowed_line(line, can_type=False, can_drag=False, can_enter=False,window_in
     if not isinstance(cmd,Command):return None
     a=cmd.args
     if cmd.verb=='click':
+        if a.get('button')=='right' and a.get('count')==1 and window_input:return f"click {a['x']} {a['y']} right"
         if a.get('button')!='left' or a.get('count') not in (1,2):return None
         if a['count']==2:return f"double {a['x']} {a['y']}"
     elif cmd.verb=='scroll':
         if a['dx']!=0 or not a['dy']:return None
         return f"scroll {a['x']} {a['y']} 0 {360 if a['dy']>0 else -360}"
     elif cmd.verb=='press':
-        if not can_enter or tuple(a.get('keys',()))!=('return',):return None
+        keys=tuple(a.get('keys',()))
+        if window_input and can_type and len(keys)==1 and keys[0] in EDIT_KEYS:return 'press '+edit_key_line(keys[0])
+        if not can_enter or keys!=('return',):return None
         return 'press return'
     elif cmd.verb=='drag':
         if not can_drag or (a['x1'],a['y1'])==(a['x2'],a['y2']):return None
@@ -61,10 +64,10 @@ def structured_line(raw,can_type=False,can_drag=False,can_enter=False,window_inp
         def point(p):
             if not isinstance(p,list) or len(p)!=2 or any(type(x) is not int or not 0<=x<=1000 for x in p):raise ValueError
             return ' '.join(map(str,p))
-        if op in ('click','double') and set(d)=={'action','point','target'}:
+        if op in ('click','double','right') and set(d)=={'action','point','target'}:
             if not label_name(d['target']):return None
             p=point(d['point'])
-            line=f'{op} {p}'
+            line=f'click {p} right' if op=='right' else f'{op} {p}'
         elif op in ('click','double','up','down') and set(d)=={'action','point'}:
             p=point(d['point'])
             line=f'{op} {p}' if op in ('click','double') else f'scroll {p} 0 {360 if op=="down" else -360}'
@@ -74,6 +77,7 @@ def structured_line(raw,can_type=False,can_drag=False,can_enter=False,window_inp
             t=d['text']
             if not text_ok(t,op=='type' and window_input):return None
             line=op+' '+quote(t)
+        elif op=='edit_key' and set(d)=={'action','key'} and isinstance(d['key'],str) and d['key'] in ('left','right','up','down','home','end','backspace'):line='press '+d['key']
         elif op=='enter' and set(d)=={'action'}:line='press return'
         elif op=='wait' and set(d)=={'action','ms'} and type(d['ms']) is int and 0<=d['ms']<=3000:line='wait '+str(d['ms'])
         else:return None
@@ -141,7 +145,7 @@ class FullPlanner(Agent):
         started=time.monotonic()
         self.planning_calls=0
         feedback='; '.join(self.recovery.notes)
-        if self.window_input:limit+=' A verified ordinary multiline editor in the selected window supports newline text. No global keys or form submission.'
+        if self.window_input:limit+=' Selected window: click X Y right; verified ordinary multiline editor supports newline text; press left/right/up/down/home/end/backspace only in the approved edit. No global keys or form submission.'
         capabilities=(self.focus is not None,self.can_drag,self.can_enter,self.window_input)
         hint=''
         rows=[]
@@ -222,13 +226,13 @@ class FullPlanner(Agent):
                             self.recovery.note(feedback)
                             continue
                     x,y=to_grid(corrected,self.original.size)
-                    line=f'{cmd.verb} {x} {y}'
+                    line=f'{cmd.verb} {x} {y}'+(' right' if cmd.verb=='click' and cmd.args.get('button')=='right' else '')
                     cmd=parse_line(line,width=1001,height=1001)
                     self.target_label=label
                 else:self.target_label=''
                 if cmd.verb in ('click','double','scroll'):
                     a=cmd.args
-                    op=cmd.verb if cmd.verb!='scroll' else ('down' if a['dy']>0 else 'up')
+                    op=('right' if cmd.verb=='click' and a.get('button')=='right' else cmd.verb) if cmd.verb!='scroll' else ('down' if a['dy']>0 else 'up')
                     p=(min(self.original.width-1,int(a['x']*self.original.width/1000)),
                        min(self.original.height-1,int(a['y']*self.original.height/1000)))
                     if self.recovery.repeated(op,p,self.original):
@@ -274,6 +278,12 @@ class FullPlanner(Agent):
             try:_,pos=self.focus()
             except Exception:return ExecResult(cmd,error='no supported focused Edit control')
             return await self.execute_step(cmd,'type',pos,text)
+        if cmd.verb=='press' and frame and self.window_input and self.focus:
+            keys=tuple(cmd.args.get('keys',()))
+            if len(keys)==1 and keys[0] in EDIT_KEYS:
+                try:_,pos=self.focus()
+                except Exception:return ExecResult(cmd,error='no supported edit target')
+                return await self.execute_step(cmd,'edit_key',pos,keys[0])
         if cmd.verb=='press' and frame and self.can_enter and tuple(cmd.args.get('keys',()))==('return',):
             if not self.history or self.history[-1][0]!='type':return ExecResult(cmd,error='return requires prior approved type')
             try:target,pos=self.focus()
@@ -290,6 +300,8 @@ class FullPlanner(Agent):
         if cmd.verb=='double' and frame:
             pos=self.map_pos(cmd,frame)
             return await self.execute_step(cmd,'double',pos)
+        if cmd.verb=='click' and self.window_input and frame and cmd.args.get('button')=='right' and cmd.args.get('count')==1:
+            return await self.execute_step(cmd,'right',self.map_pos(cmd,frame))
         if cmd.verb=='click' and (cmd.args.get('button')!='left' or cmd.args.get('count')!=1):
             return ExecResult(cmd,error='unsupported click')
         if cmd.verb=='scroll' and (cmd.args.get('dx') or not cmd.args.get('dy')):

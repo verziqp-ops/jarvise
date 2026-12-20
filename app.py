@@ -1422,9 +1422,9 @@ class Freefall(Panel):
         self.pending_text=None
         if kind in ('task','repeat','virtual'):
             op,p,self.shot=result[:3]
-            if op in ('type','drag'):
+            if op in ('type','drag','edit_key'):
                 if kind!='task' or len(result)!=4:raise ValueError('unsupported extra step')
-                if op=='drag' and self.secondary and not isinstance(self.bound,background.Bound):raise ValueError('choose a specific window')
+                if op in ('drag','edit_key') and self.secondary and not isinstance(self.bound,background.Bound):raise ValueError('choose a specific window')
                 self.pending_text=result[3]
         else:
             op='click'
@@ -1436,7 +1436,7 @@ class Freefall(Panel):
         if op=='drag':self.verify(self.pending_text)
         self.native_pointer=False
         if self.bound:
-            if op=='type':
+            if op in ('type','edit_key'):
                 target,focus_pos=self.bound.focused_edit()
                 if p!=focus_pos:raise StaleTarget('focused field moved')
                 point=self.bound.shift(p)
@@ -1460,10 +1460,10 @@ class Freefall(Panel):
             self.say(self.t('Позначив місце стрілкою.','Отметил место стрелкой.'))
             return
         self.pending=(time.monotonic()+25,p,target,kind,op)
-        action={'enter':self.t('Enter · перейти за адресою / пошук','Enter · перейти по адресу / поиск'),'drag':self.t('Перетягування','Перетаскивание'),'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
-        if op=='type':action+=': '+repr(self.pending_text)
+        action={'right':self.t('Правий клік','Правый клик'),'edit_key':self.t('Клавіша редагування','Клавиша редактирования'),'enter':self.t('Enter · перейти за адресою / пошук','Enter · перейти по адресу / поиск'),'drag':self.t('Перетягування','Перетаскивание'),'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
+        if op in ('type','edit_key'):action+=': '+repr(self.pending_text)
         if op=='drag':action+=f' · {p} → {self.pending_text}'
-        if kind=='task' and op in ('click','double') and self.agent:
+        if kind=='task' and op in ('click','double','right') and self.agent:
             label=getattr(self.agent,'target_label','')
             if label:action+=' · '+label[:96]
         if kind=='repeat':
@@ -1496,7 +1496,7 @@ class Freefall(Panel):
             try:
                 self.verify(p)
                 if self.bound:
-                    if op=='type':
+                    if op in ('type','edit_key'):
                         if self.bound.focused_edit()!=(target,p):raise StaleTarget('focused field changed')
                     elif op=='drag':
                         self.verify(text)
@@ -1528,6 +1528,12 @@ class Freefall(Panel):
                 if self.secondary or not self.agent or target!=self.browser_typed_target:raise ValueError('unsupported enter')
                 self.desktop.submit_address(target,self.agent.cancel)
                 self.browser_typed_target=None
+            elif op=='edit_key':
+                if not isinstance(self.bound,background.Bound) or not self.agent:raise ValueError('unsupported edit key')
+                self.bound.edit_key(text,self.agent.cancel,target)
+            elif op=='right':
+                if not isinstance(self.bound,background.Bound) or not self.agent:raise ValueError('unsupported right click')
+                self.bound.mouse('right',1,target)
             elif op=='drag':
                 if not self.agent:raise ValueError('unsupported drag')
                 if isinstance(self.bound,background.Bound):self.bound.drag(p,text,target,self.agent.cancel)

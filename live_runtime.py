@@ -55,4 +55,7 @@ def action_schema(capabilities):
     if capabilities[0]:choices.append(obj('type',{'text':string}))
     if capabilities[1]:choices.append(obj('drag',{'from':point,'to':point}))
     if capabilities[2]:choices.append(obj('enter',{}))
+    if len(capabilities)>3 and capabilities[3]:
+        choices.append(obj('right',{'point':point,'target':{'type':'string','minLength':1,'maxLength':96}}))
+        if capabilities[0]:choices.append(obj('edit_key',{'key':{'enum':['left','right','up','down','home','end','backspace'],'type':'string'}}))
     return {'oneOf':choices}

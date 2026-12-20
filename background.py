@@ -5,7 +5,7 @@ import os
 import time
 from ctypes import wintypes as wt
 from PIL import ImageGrab
-from window_input import text_ok
+from window_input import text_ok, EDIT_KEYS
 
 class GuiInfo(ct.Structure):
     _fields_=[('size',wt.DWORD),('flags',wt.DWORD),('active',wt.HWND),('focus',wt.HWND),
@@ -107,16 +107,18 @@ class Bound:
         pos=ct.c_long((x&65535)|((y&65535)<<16)).value
         if kind=='scroll':
             self.g.PostMessage(h,0x20a,ct.c_long((120*n)<<16).value,pos)
-        elif kind=='click':
+        elif kind in ('click','right'):
+            if kind=='right' and n!=1:raise ValueError('right click count')
             self.edit_anchor=None
             for i in range(n):
                 self.check(h)
-                self.g.PostMessage(h,0x203 if i else 0x201,1,pos)
-                self.g.PostMessage(h,0x202,0,pos)
-            try:
-                self.edit_details(h)
-                self.edit_anchor=(h,self.process.GetWindowThreadProcessId(h))
-            except (OSError,ValueError):pass
+                self.g.PostMessage(h,0x204 if kind=='right' else (0x203 if i else 0x201),2 if kind=='right' else 1,pos)
+                self.g.PostMessage(h,0x205 if kind=='right' else 0x202,0,pos)
+            if kind=='click':
+                try:
+                    self.edit_details(h)
+                    self.edit_anchor=(h,self.process.GetWindowThreadProcessId(h))
+                except (OSError,ValueError):pass
         else:raise ValueError('unsupported mouse action')
 
     def drag_path(self,start,end):
@@ -192,6 +194,20 @@ class Bound:
             if current!=focus:raise ValueError('focus changed')
             self.g.PostMessage(focus,0x102,unit,1)
             if expected is None:time.sleep(.007)
+
+    def edit_key(self,key,cancelled,expected):
+        if key not in EDIT_KEYS or cancelled.is_set() or self.focused_edit()[0]!=expected:
+            raise ValueError('unsupported or changed edit key target')
+        vk=EDIT_KEYS[key]
+        if key=='delete':
+            self.g.PostMessage(expected,0x102,vk,1)
+            return
+        identity=self.process.GetWindowThreadProcessId(expected)
+        self.g.PostMessage(expected,0x100,vk,1)
+        try:self.check(expected)
+        finally:
+            if self.g.IsWindow(expected) and self.process.GetWindowThreadProcessId(expected)==identity:
+                self.g.PostMessage(expected,0x101,vk,ct.c_long(0xc0000001).value)
 
 
 class ScreenCursor:

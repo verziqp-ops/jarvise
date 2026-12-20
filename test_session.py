@@ -659,3 +659,14 @@ class TestIndependentPlanner(unittest.TestCase):
         self.assertEqual(step[3],(560,480))
         agent.stop()
         agent.outbox.get(timeout=15)
+
+    def test_right_click_and_edit_key_scoped(self):
+        from planner import model_line
+        raw='{"action":"right","point":[50,60],"target":"Text"}'
+        self.assertIsNone(model_line(raw))
+        self.assertEqual(model_line(raw,window_input=True),'click 50 60 right')
+        self.assertIsNone(model_line('{"action":"edit_key","key":"left"}',can_type=True))
+        self.assertEqual(model_line('{"action":"edit_key","key":"left"}',can_type=True,window_input=True),'press left')
+        self.assertEqual(model_line('{"action":"edit_key","key":"backspace"}',can_type=True,window_input=True),'press backspace')
+        self.assertIsNone(model_line('press control+v',can_type=True,window_input=True))
+        self.assertIsNone(model_line('press return',can_type=True,window_input=True))

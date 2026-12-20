@@ -164,3 +164,5 @@ Training preparation: see `training/README.md`. Synthetic GUI fixture generator,
 ### Independent window input
 
 Second cursor + a selected visible window supports reviewed same-control drag, direct Edit/RichEdit text and multiline text in multiline controls. Clicking an approved edit establishes a window-local keyboard target. No global keyboard shortcuts, foreground fallback, clipboard or system mouse injection. Protected/minimized windows, modern custom controls, browser pages and games may not accept these messages. Windows-wide virtual scope retains its old limitations. Per-action approval and fresh-frame checks remain. Tests cover standard Win32 controls, not all apps.
+
+Additional selected-window actions: approved right clicks and arrow/Home/End/Backspace limited to the verified ordinary edit. Context menus outside the selected window are not automatically added to scope. No arbitrary key sequences. Real third-party compatibility still needs testing.

@@ -355,6 +355,9 @@ class TestIndependentWindowInput(unittest.TestCase):
         self.assertEqual(w.GetWindowText(edit).replace('\r\n','\n'),'Привіт\nСвіт')
         self.assertEqual(w.GetWindowText(other_edit),'')
         self.assertEqual(previous,(w.GetCursorPos(),w.GetForegroundWindow()))
+        bound.edit_key('delete',threading.Event(),edit)
+        w.PumpWaitingMessages()
+        self.assertEqual(w.GetWindowText(edit).replace('\r\n','\n'),'Привіт\nСві')
         with self.assertRaises(ValueError):bound.typing('oops',threading.Event(),other_edit)
         with self.assertRaises(ValueError):bound.drag_target((40,30),(220,110))
     def test_drag_messages_stay_in_one_control(self):
