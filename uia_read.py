@@ -190,9 +190,11 @@ $r=$p.BoundingRectangle
 ConvertTo-Json -InputObject @{name=$p.Name;id=@($e.GetRuntimeId());rect=@($r.Left,$r.Top,$r.Right,$r.Bottom)} -Compress
 '''
 
-def address_info(raw,size):
+SEARCH_NAMES={'search','search box','search text box','type here to search','search apps settings and documents','search apps files and settings','search for apps settings and documents','search for apps files and settings','пошук','поле пошуку','введіть тут для пошуку','пошук програм параметрів і документів','пошук програм файлів і параметрів','поиск','поле поиска','введите здесь текст для поиска','поиск приложений параметров и документов'}
+
+def address_info(raw,size,names=ADDRESS_NAMES):
     try:
-        if not isinstance(raw,dict) or normalize_label(raw['name']) not in ADDRESS_NAMES:return None
+        if not isinstance(raw,dict) or normalize_label(raw['name']) not in names:return None
         identity=raw['id']
         if not isinstance(identity,list) or not 1<=len(identity)<=32 or not all(type(i) is int for i in identity):return None
         rows=sanitize([dict(name=raw['name'],type='Edit',rect=raw['rect'])],(0,0),size)
@@ -200,7 +202,7 @@ def address_info(raw,size):
         return tuple(identity),rows[0]['point']
     except (KeyError,TypeError,ValueError):return None
 
-def focused_address(hwnd,pid,size):
+def focused_address(hwnd,pid,size,names=ADDRESS_NAMES):
     if os.name!='nt':return None
     import base64
     script=FOCUSED_ADDRESS.replace('HANDLE',str(int(hwnd))).replace('PIDNUM',str(int(pid)))
@@ -210,5 +212,5 @@ def focused_address(hwnd,pid,size):
         result=subprocess.run([str(exe),'-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',encoded],
             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=3,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if result.returncode or len(result.stdout)>4096:return None
-        return address_info(json.loads(result.stdout.decode('utf-8-sig')),size)
+        return address_info(json.loads(result.stdout.decode('utf-8-sig')),size,names)
     except (OSError,ValueError,subprocess.SubprocessError):return None

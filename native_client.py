@@ -25,7 +25,7 @@ def config(bot,lang):
     cfg.local_key=bot.token
     return cfg
 
-def executable(bound):
+def executable_path(bound):
     import ctypes as c
     from ctypes import wintypes as wt
     from pathlib import Path
@@ -38,8 +38,11 @@ def executable(bound):
         buf=c.create_unicode_buffer(32768)
         n=wt.DWORD(len(buf))
         if not kernel.QueryFullProcessImageNameW(wt.HANDLE(handle),0,buf,c.byref(n)):raise OSError
-        return Path(buf.value).name
+        return Path(buf.value)
     finally:kernel.CloseHandle(wt.HANDLE(handle))
+
+def executable(bound):
+    return executable_path(bound).name
 
 def project(frame,point):
     region=frame.meta.get('region')

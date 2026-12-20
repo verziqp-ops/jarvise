@@ -1425,6 +1425,19 @@ class Freefall(Panel):
         self.reject.show()
         self.set_status()
 
+    def nativeEvent(self,event_type,message):
+        # Approval must not steal keyboard focus or dismiss the Windows Search
+        # popup. Only the inactive panel while an approved step is pending.
+        if os.name=='nt' and getattr(self,'pending',None):
+            try:
+                import ctypes
+                from ctypes import wintypes
+                msg=ctypes.cast(int(message),ctypes.POINTER(wintypes.MSG)).contents
+                if msg.message==0x0021: # WM_MOUSEACTIVATE
+                    return True,3 # MA_NOACTIVATE, mouse click is still delivered
+            except (TypeError,ValueError,OverflowError):pass
+        return super().nativeEvent(event_type,message)
+
     def confirm(self):
         if not self.pending:return
         deadline,p,target,kind,op=self.pending

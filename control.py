@@ -147,6 +147,23 @@ def launch(kind,value):
         root=Path(os.environ['SystemRoot'])
         os.startfile(str((root if PROGRAMS[value]=='explorer.exe' else root/'System32')/PROGRAMS[value]))
 
+def valid_search_text(text):
+    # App/document names and ordinary search terms, not executable syntax.
+    if not isinstance(text,str) or not 1<=len(text.strip())<=120 or not text.isprintable():return False
+    if not all(c.isalnum() or c in ' ._()-' for c in text):return False
+    s=text.strip().casefold()
+    if s.startswith(('-', '.', 'cmd ', 'powershell ', 'pwsh ', 'wscript ', 'cscript ', 'mshta ', 'rundll32 ')):return False
+    return not s.endswith(('.bat','.cmd','.ps1','.vbs','.js','.scr','.msi'))
+
+def system_search_host(path,root):
+    """Accept only expected Windows SystemApps search hosts."""
+    from pathlib import PureWindowsPath
+    p=PureWindowsPath(path)
+    base=PureWindowsPath(root)/'SystemApps'
+    try:rel=p.relative_to(base)
+    except ValueError:return False
+    return len(rel.parts)==2 and rel.name.casefold() in ('searchhost.exe','searchapp.exe','searchui.exe','startmenuexperiencehost.exe') and rel.parts[0].casefold().startswith(('microsoftwindows.client.cbs_','microsoft.windows.search_','microsoft.windows.cortana_','microsoft.windows.startmenuexperiencehost_'))
+
 def valid_address_text(text):
     if not isinstance(text,str) or not text.isprintable() or not 1<=len(text)<=400:return False
     s=text.strip().casefold()
@@ -197,8 +214,18 @@ class Desktop:
         b=Bound((h,pid,tid))
         # Chromium's address bar is not a Win32 Edit. Read-only UIA focus
         # supplies its stable identity without reading the typed value.
-        from native_client import executable
-        if executable(b).lower() in ('chrome.exe','msedge.exe','firefox.exe','brave.exe','opera.exe','vivaldi.exe'):
+        from native_client import executable_path
+        path=executable_path(b)
+        if system_search_host(path,os.environ.get('SystemRoot',r'C:\Windows')):
+            from uia_read import focused_address,SEARCH_NAMES
+            info=focused_address(h,pid,self.size,SEARCH_NAMES)
+            if info and self.win.GetForegroundWindow()==h and self.pid(h)==pid:
+                ident,pos=info
+                child,cpid=self.target(pos)
+                if cpid==pid and self.win.GetAncestor(child,2)==h:
+                    return ('search',h,pid,tid,ident),pos
+            raise ValueError('focus the Windows Search field')
+        if path.name.lower() in ('chrome.exe','msedge.exe','firefox.exe','brave.exe','opera.exe','vivaldi.exe'):
             from uia_read import focused_address
             info=focused_address(h,pid,self.size)
             if info and self.win.GetForegroundWindow()==h and self.pid(h)==pid:
@@ -215,8 +242,9 @@ class Desktop:
         from context_memory import clean
         if not clean(text,400):raise ValueError('sensitive text')
         if cancelled.is_set() or self.focused_edit()[0]!=expected:raise ValueError('focus changed')
-        if expected[0]=='browser':
-            if not valid_address_text(text):raise ValueError('unsupported browser text')
+        if expected[0] in ('browser','search'):
+            valid=valid_address_text(text) if expected[0]=='browser' else valid_search_text(text)
+            if not valid:raise ValueError('unsupported focused text')
             self.os.post(OSEvent('unicode',text=text))
             return
         h,pid,tid,focus=expected

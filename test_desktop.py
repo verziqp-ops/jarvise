@@ -284,3 +284,30 @@ class TestNamedGrounding(unittest.TestCase):
         rows=[dict(name='Browser',point=(900,800)),dict(name='Music',point=(700,800))]
         self.assertEqual(unique_center(rows,'Browser'),(900,800))
         self.assertIsNone(unique_center(rows+[dict(name='Browser',point=(300,400))],'Browser'))
+
+
+class TestWindowsSearch(unittest.TestCase):
+    def test_search_input_and_host_boundaries(self):
+        from uia_read import address_info,SEARCH_NAMES
+        raw=dict(name='Search box',id=[42,12],rect=[100,20,500,50])
+        self.assertEqual(address_info(raw,(800,600),SEARCH_NAMES),((42,12),(300,35)))
+        self.assertIsNone(address_info(dict(raw,name='Password'),(800,600),SEARCH_NAMES))
+        self.assertIsNone(address_info(raw,(800,600)))
+        for query in ('Google Chrome','Блокнот','Visual Studio Code','Calculator'):
+            self.assertTrue(control.valid_search_text(query),query)
+        for query in ('cmd /c test','powershell -command test','file.ps1','a&b','a\nb','https://example.com'):
+            self.assertFalse(control.valid_search_text(query),query)
+        root=r'C:\Windows'
+        path=root+r'\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe'
+        self.assertTrue(control.system_search_host(path,root))
+        self.assertFalse(control.system_search_host(r'C:\Temp\SearchHost.exe',root))
+        self.assertFalse(control.system_search_host(root+r'\SystemApps\Other\SearchHost.exe',root))
+    def test_search_cannot_submit_with_enter(self):
+        from unittest.mock import Mock
+        from types import SimpleNamespace
+        ui=SimpleNamespace(focused_edit=Mock(),keys=Mock())
+        cancel=Mock()
+        cancel.is_set.return_value=False
+        with self.assertRaises(ValueError):
+            control.Desktop.submit_address(ui,('search',1,2,3,(4,)),cancel)
+        ui.keys.assert_not_called()
