@@ -400,3 +400,20 @@ class TestIndependentWindowInput(unittest.TestCase):
         self.assertTrue(all(h==11 for h,_,_ in msgs))
         self.assertEqual(b.pos,(50,60))
         b.g.SetCursorPos.assert_not_called()
+
+
+class TestLocalizedSearch(unittest.TestCase):
+    def test_ukrainian_search_caption_and_hint_priority(self):
+        import json
+        from uia_read import SEARCH_NAMES,address_info,sanitize,context_hint
+        from grounding import corroborated_center
+        name='Пошук програм, налаштувань та документів'
+        raw=dict(name=name,id=[42,12],rect=[100,20,500,50])
+        self.assertEqual(address_info(raw,(800,600),SEARCH_NAMES),((42,12),(300,35)))
+        rows=sanitize([dict(name=name,type='ControlType.Edit',rect=raw['rect']),
+                       dict(name='Private editor',type='ControlType.Edit',rect=[10,60,100,90])],(0,0),(800,600))
+        self.assertEqual(len(rows),1)
+        self.assertEqual(corroborated_center(rows,name,(300,35),(800,600)),(300,35))
+        crowded=[dict(name='Other '+str(i),type='ControlType.Button',point=(20,20)) for i in range(25)]
+        self.assertEqual(json.loads(context_hint(crowded+rows,(800,600)))[0]['name'],name)
+        self.assertIsNone(corroborated_center(rows,name,(700,550),(800,600)))

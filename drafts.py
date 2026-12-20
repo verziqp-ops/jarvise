@@ -77,13 +77,34 @@ def search_button(target,point,label,desktop,cancelled):
     if actual_pid!=pid:return False
     root=PureWindowsPath(os.environ.get('SystemRoot',r'C:\Windows'))
     if PureWindowsPath(executable_path(Bound((taskbar,pid,tid))))!=root/'explorer.exe':return False
-    names={'search','search button','пошук','кнопка пошуку','поиск','кнопка поиска'}
+    names={'search','search button','пошук','кнопка пошуку','поиск','кнопка поиска','start','start button','пуск','кнопка пуск'}
     name=normalize_label(label)
     if name not in names:return False
     rows=inspect_window(taskbar,pid,(0,0),desktop.size,cancelled,timeout=1.5)
     hits=[r for r in rows if r.get('type')=='ControlType.Button' and normalize_label(r['name'])==name]
     return (not cancelled.is_set() and len(hits)==1 and
             max(abs(a-b) for a,b in zip(hits[0]['point'],point))<=8 and desktop.target(point)==target)
+
+def start_search_field(target,point,label,desktop,cancelled):
+    """Only the named, visible search box of the real Windows shell."""
+    from uia_read import SEARCH_NAMES,normalize_label,inspect_window
+    from control import system_search_host
+    from native_client import executable_path
+    from background import Bound
+    import win32process
+    if point is None or normalize_label(label) not in SEARCH_NAMES:return False
+    g=desktop.win
+    child,pid=target
+    root=g.GetAncestor(child,2)
+    if root!=g.GetForegroundWindow() or desktop.target(point)!=target:return False
+    tid,actual_pid=win32process.GetWindowThreadProcessId(root)
+    if actual_pid!=pid:return False
+    b=Bound((root,pid,tid))
+    if not system_search_host(executable_path(b),os.environ.get('SystemRoot',r'C:\Windows')):return False
+    rows=inspect_window(root,pid,(0,0),desktop.size,cancelled,timeout=1.5)
+    matches=[r for r in rows if r.get('type')=='ControlType.Edit' and normalize_label(r['name'])==normalize_label(label)]
+    return (not cancelled.is_set() and len(matches)==1 and
+        max(abs(a-b) for a,b in zip(matches[0]['point'],point))<=8 and desktop.target(point)==target and g.GetForegroundWindow()==root)
 
 def routine_step(op,kind,target,text,bound,desktop,cancelled,*,point=None,label=''):
     """Positive allowlist of input capabilities, not task scripts.
@@ -97,7 +118,7 @@ def routine_step(op,kind,target,text,bound,desktop,cancelled,*,point=None,label=
                 from control import valid_search_text
                 return valid_search_text(text) and desktop.focused_edit()[0]==target
             if point is None:return False
-            if op=='click' and search_button(target,point,label,desktop,cancelled):return True
+            if op=='click' and (search_button(target,point,label,desktop,cancelled) or start_search_field(target,point,label,desktop,cancelled)):return True
             import win32process
             g=desktop.win
             if op=='type':

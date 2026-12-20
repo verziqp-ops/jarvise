@@ -238,6 +238,13 @@ class FullPlanner(Agent):
                 if not line:line=model_line(buffer,*capabilities)
             if line:
                 cmd=parse_line(line,width=1001,height=1001)
+                if cmd.verb=='type' and self.focus:
+                    try:await asyncio.to_thread(self.focus)
+                    except Exception:
+                        self.failure_codes.append('focus_missing')
+                        feedback='No text was sent: no verified focused field. Click the actual visible search box or editor first, using its local UI name. If unavailable, explain the blocker.'
+                        self.recovery.note(feedback)
+                        continue
                 if cmd.verb in ('click','double') and self.unified and hasattr(self.model_api,'refine_target'):
                     label=named_target(raw)
                     if not label:

@@ -29,11 +29,13 @@ while ($q.Count -gt 0 -and $count -lt 220 -and $items.Count -lt 40) {
     $p=$el.Current
     if ($p.ProcessId -ne PIDNUM) {continue}
     $type=$p.ControlType.ProgrammaticName
-    if ($p.IsEnabled -and -not $p.IsOffscreen -and -not $p.IsPassword -and $type -match '^ControlType\.(Button|MenuItem|TabItem|Hyperlink|CheckBox|RadioButton|ComboBox|ListItem|TreeItem)$') {
+    if ($p.IsEnabled -and -not $p.IsOffscreen -and -not $p.IsPassword -and $type -match '^ControlType\.(Button|MenuItem|TabItem|Hyperlink|CheckBox|RadioButton|ComboBox|ListItem|TreeItem|Edit)$') {
       $r=$p.BoundingRectangle
       $name=[string]$p.Name
       if ($name.Length -gt 0 -and -not $r.IsEmpty -and $r.Width -gt 1 -and $r.Height -gt 1) {
-        $items.Add(@{name=$name.Substring(0,[Math]::Min(96,$name.Length));type=$type;rect=@($r.Left,$r.Top,$r.Right,$r.Bottom)})
+        if ($type -ne 'ControlType.Edit' -or $name -match '^(?i:search|пошук|поиск|type here to search|введіть тут для пошуку|введите здесь текст для поиска)(?:\s|$)') {
+          $items.Add(@{name=$name.Substring(0,[Math]::Min(96,$name.Length));type=$type;rect=@($r.Left,$r.Top,$r.Right,$r.Bottom)})
+        }
       }
     }
     if ($entry.depth -lt 7) {
@@ -103,6 +105,7 @@ def sanitize(raw,origin,size):
             name=item['name'];typ=item['type']
             l,t,r,b=map(float,item['rect'])
             if not isinstance(name,str) or not isinstance(typ,str) or not name.strip() or not (l<r and t<b):continue
+            if typ=='ControlType.Edit' and normalize_label(name) not in SEARCH_NAMES:continue
             # Entire target must be inside the captured client/screen.
             if not (ox<=l<r<=ox+w and oy<=t<b<=oy+h):continue
             point=(int((l+r)/2-ox),int((t+b)/2-oy))
@@ -134,7 +137,9 @@ def scoped_reader(bound,desktop):
                 taskbar=g.FindWindow('Shell_TrayWnd',None)
                 if taskbar:roots.append(taskbar)
             except Exception:pass
-            if fg and fg not in roots:roots.append(fg)
+            # Active Start/Search results must not be crowded out by the
+            # taskbar's many buttons and the bounded model hint.
+            if fg and fg not in roots:roots.insert(0,fg)
             result=[]
             for hwnd in roots:
                 if cancel.is_set():return []
@@ -159,7 +164,7 @@ def context_hint(rows,size):
     w,h=size
     from grounding import to_grid
     items=[]
-    for row in rows[:18]:
+    for row in sorted(rows,key=lambda r:r.get('type')!='ControlType.Edit')[:18]:
         item=dict(name=row['name'],type=row['type'],point=to_grid(row['point'],(w,h)))
         if len(json.dumps(items+[item],ensure_ascii=False,separators=(',',':')))>1800:break
         items.append(item)
@@ -196,7 +201,7 @@ $r=$p.BoundingRectangle
 ConvertTo-Json -InputObject @{name=$p.Name;id=@($e.GetRuntimeId());rect=@($r.Left,$r.Top,$r.Right,$r.Bottom)} -Compress
 '''
 
-SEARCH_NAMES={'search','search box','search text box','type here to search','search apps settings and documents','search apps files and settings','search for apps settings and documents','search for apps files and settings','пошук','поле пошуку','введіть тут для пошуку','пошук програм параметрів і документів','пошук програм файлів і параметрів','поиск','поле поиска','введите здесь текст для поиска','поиск приложений параметров и документов'}
+SEARCH_NAMES={'search','search box','search text box','type here to search','search apps settings and documents','search apps files and settings','search for apps settings and documents','search for apps files and settings','пошук','поле пошуку','введіть тут для пошуку','пошук програм налаштувань та документів','пошук програм налаштувань і документів','пошук програм параметрів та документів','пошук програм параметрів і документів','поиск приложений настроек и документов','search for apps settings and files','пошук програм файлів і параметрів','поиск','поле поиска','введите здесь текст для поиска','поиск приложений параметров и документов'}
 
 def address_info(raw,size,names=ADDRESS_NAMES):
     try:
