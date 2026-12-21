@@ -1066,3 +1066,52 @@ class TestSemanticRecovery(unittest.TestCase):
         ui.start_semantic.assert_called_once_with('відкрий калькулятор',False)
         self.assertIsNone(ui.semantic_waiting)
         self.assertFalse(ui.observing)
+
+
+class TestActionAnswerConflict(unittest.TestCase):
+    def test_known_open_goal_does_not_become_tutorial(self):
+        import threading
+        from semantic_intent import resolve_request,parse
+        for text in ('відкрий калькулятор','Відкрий Google','открой блокнот','open Spotify'):
+            state=TestSemanticRecovery.state(text)
+            for wrong in ('answer','screen','point','task'):
+                ask=Mock(return_value='{"kind":"'+wrong+'","text":"","memory_ids":[]}')
+                raw,source=resolve_request(ask,'{}','uk',threading.Event(),state)
+                self.assertEqual((parse(raw,**state),source),(('task',''),'visual_review'),(text,wrong))
+                self.assertEqual(ask.call_count,1)
+
+    def test_compact_answer_cannot_override_known_open_goal(self):
+        import threading
+        from semantic_intent import resolve_request,parse
+        state=TestSemanticRecovery.state('відкрий калькулятор')
+        ask=Mock(side_effect=['{"kind":"clarify","text":""}','{"kind":"answer"}'])
+        raw,source=resolve_request(ask,'{}','uk',threading.Event(),state)
+        self.assertEqual((parse(raw,**state),source),(('task',''),'visual_review'))
+
+    def test_questions_remain_answers(self):
+        import threading
+        from semantic_intent import resolve_request,parse
+        for text in ('Як відкрити калькулятор?','що таке Google','как открыть блокнот?'):
+            state=TestSemanticRecovery.state(text)
+            ask=Mock(return_value='{"kind":"answer","text":"","memory_ids":[]}')
+            raw,source=resolve_request(ask,'{}','uk',threading.Event(),state)
+            self.assertEqual((parse(raw,**state),source),(('answer',''),'contextual'))
+
+    def test_other_explicit_goal_gets_second_opinion(self):
+        import threading
+        from semantic_intent import resolve_request,parse
+        state=TestSemanticRecovery.state('перетягни синій ярлик праворуч')
+        ask=Mock(side_effect=['{"kind":"answer","text":""}','{"kind":"task"}'])
+        raw,source=resolve_request(ask,'{}','uk',threading.Event(),state)
+        self.assertEqual((parse(raw,**state),source),(('task',''),'visual_review'))
+        ask=Mock(side_effect=['{"kind":"answer","text":""}','{"kind":"answer"}'])
+        raw,source=resolve_request(ask,'{}','uk',threading.Event(),state)
+        self.assertEqual((parse(raw,**state),source),(('clarify',''),'unresolved'))
+
+    def test_active_and_recording_are_not_reinterpreted(self):
+        import threading
+        from semantic_intent import resolve_request,parse
+        state=TestSemanticRecovery.state('відкрий калькулятор',recording=True)
+        ask=Mock(return_value='{"kind":"idea_append","text":"відкрий калькулятор"}')
+        raw,source=resolve_request(ask,'{}','uk',threading.Event(),state)
+        self.assertEqual((parse(raw,**state),source),(('idea_append','відкрий калькулятор'),'contextual'))
