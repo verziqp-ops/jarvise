@@ -515,8 +515,15 @@ class Freefall(Panel):
                 if not ok:return
                 if action==actions[1]:self.switch_workspace(name)
                 elif action==actions[4]:
-                    rows=self.memory.projects.tasks(names[labels.index(name)][0]) if self.memory.enabled and self.memory.history else []
-                    QMessageBox.information(self,'Jarvis','\n'.join(f'{stamp} · {status} · {request}' for _,request,status,stamp in rows[:20]) or self.t('Історія порожня або вимкнена.','История пуста или отключена.'))
+                    key=names[labels.index(name)][0]
+                    rows=self.memory.project_tasks(('project',key))
+                    if not rows:
+                        QMessageBox.information(self,'Jarvis',self.t('Історія порожня або вимкнена.','История пуста или отключена.'))
+                    else:
+                        labels=[f'#{i} · {stamp} · {status} · {request}' for i,request,status,stamp in rows]
+                        selected,ok=QInputDialog.getItem(self,'Jarvis',self.t('Історія проєкту. Вибери запис для видалення або закрий.','История проекта. Выбери запись для удаления или закрой.'),labels,0,False)
+                        if ok and QMessageBox.question(self,'Jarvis',self.t('Видалити цей запис історії? Ідеї та чернетка залишаться.','Удалить эту запись истории? Идеи и черновик сохранятся.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:
+                            self.memory.delete_project_task(('project',key),rows[labels.index(selected)][0])
                 elif QMessageBox.question(self,'Jarvis',self.t('Видалити цей проєкт, його ідеї, чернетку та історію?','Удалить этот проект, его идеи, черновик и историю?'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:
                     key=names[labels.index(name)][0]
                     if key==self.project_id:self.switch_workspace()
@@ -935,7 +942,8 @@ class Freefall(Panel):
             self.say(self.t('Вподобання не змінено: перевір диск E:.','Предпочтение не изменено: проверь диск E:.'))
 
     def inspect_task_history(self,*_):
-        if not self.memory.enabled or not self.memory.history:return
+        if not self.memory.enabled or not self.memory.history or not self.idea_idle() or self.idea_recording:return
+        self.dreaming.cancel()
         from PySide6.QtWidgets import QInputDialog,QMessageBox
         import sqlite3
         rows=self.memory.past_tasks(100)

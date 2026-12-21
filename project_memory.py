@@ -101,6 +101,11 @@ class ProjectMemory:
             db.execute("DELETE FROM tasks WHERE saved < datetime('now','-30 days')")
             return list(db.execute('SELECT id,request,status,saved FROM tasks WHERE project=? ORDER BY id DESC LIMIT ?',(key,max(1,min(MAX_EVENTS,int(limit))))))
 
+    def delete_task(self,key,task_id):
+        if not self.path or not self.path.exists():return
+        with closing(self.connect()) as db,db:
+            db.execute('DELETE FROM tasks WHERE project=? AND id=?',(key,int(task_id)))
+
     def clear_tasks(self):
         if not self.path or not self.path.exists():return
         with closing(self.connect()) as db,db:db.execute('DELETE FROM tasks')

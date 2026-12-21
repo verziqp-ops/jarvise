@@ -153,11 +153,12 @@ class Guardrails(unittest.TestCase):
         api=SimpleNamespace(GetAsyncKeyState=lambda k:32768 if k==27 else 0)
         ui=SimpleNamespace(preview=False,status_at=float('inf'),listen=Mock(),abort=Mock(),
             hotkeys=set(),busy=False,stream=None,agent=None,pending=None,repeat_action=None,
-            replacement=None,screen_feed=None,paused_goal=object(),authorizing=True)
+            replacement=None,screen_feed=None,paused_goal=object(),authorizing=True,dreaming=Mock())
         with patch.dict('sys.modules',win32api=api):
             Freefall.tick(ui)
             Freefall.tick(ui)
         ui.abort.assert_called_once_with()
+        self.assertEqual(ui.dreaming.cancel.call_count,2)
 
 
 class EvidenceAndLatency(unittest.TestCase):

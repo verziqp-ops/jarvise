@@ -13,6 +13,7 @@ from visual_spatial import VisualSpatial
 from memory_retrieval import shortlist,relevance
 from project_memory import ProjectMemory,project_key
 from dreaming import consolidate
+from smart_forgetting import rank_history
 
 MAX_NOTES=12
 MAX_NOTE=160
@@ -160,6 +161,12 @@ class ContextMemory:
         self.visual_spatial.clear()
         self.records.clear()
 
+    def delete_project_task(self,scope,key):
+        project=project_key(scope)
+        if not project:raise ValueError('project scope required')
+        self.projects.delete_task(project,key)
+        self.records=deque((row for row in self.records if row[0]!=scope),maxlen=MAX_RECORDS)
+
     def clear(self):
         self.records.clear()
         self.notes=[]
@@ -247,7 +254,7 @@ class ContextMemory:
         if scope in ('desktop',('desktop',)) or project_key(scope):
             journal=self.project_tasks(scope,100) if project_key(scope) else self.past_tasks(300)
             grouped=consolidate(journal)
-            if query:grouped=sorted(grouped,key=lambda r:relevance(query,r['request']),reverse=True)
+            grouped=rank_history(grouped,query,relevance)
             past=grouped[:6]
         preferences=self.preference_context()
         matches=list(selected)[:4]

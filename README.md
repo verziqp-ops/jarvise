@@ -232,3 +232,7 @@ Vision Fusion combines existing UIA, optional OmniParser OCR/icon detection, opt
 ### Dreaming
 
 Optional local idle maintenance runs after 60 seconds of continuous idle, at most once every 10 minutes, only with context memory and task history enabled. It applies existing retention limits to task, project task, experience and spatial databases. Exact repeated task requests are compressed in the model context with separate counts for each outcome; original history is unchanged except for existing retention limits. No extra model, network request, or changes to saved ideas, drafts or preferences. It cancels between database operations when activity resumes.
+
+### Smart Forgetting
+
+Historical task summaries use relevance plus decaying recency. Old unrelated entries are omitted from normal query context, but remain recoverable in the journal and semantic candidate pool within the existing retention limits. Recent references and relevant old entries retain priority. Individual project task records can be deleted without removing other projects, ideas, or drafts. No automatic rewriting of user decisions or arbitrary early deletion of task outcomes.

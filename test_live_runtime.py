@@ -548,3 +548,40 @@ class TestDreaming(unittest.TestCase):
             rows=json.loads(m.prompt(('desktop',),query='Open app'))['previous_tasks']
             self.assertEqual(rows[0]['outcomes'],{'verified':2,'unverified':1})
             self.assertEqual(len(m.past_tasks()),3)
+
+
+class TestSmartForgetting(unittest.TestCase):
+    def test_stale_unrelated_suppressed_and_old_relevant_recalled(self):
+        from smart_forgetting import rank_history
+        from memory_retrieval import relevance
+        from datetime import datetime,timezone
+        now=datetime(2026,12,21,tzinfo=timezone.utc)
+        rows=[dict(request='Recent window',saved='2026-12-20'),
+              dict(request='Recent editor',saved='2026-12-19'),
+              dict(request='ZXQ',saved='2026-12-01'),
+              dict(request='Blender bevel',saved='2026-11-25')]
+        ranked=rank_history(rows,'Blender bevel',relevance,now)
+        self.assertEqual(ranked[0]['request'],'Blender bevel')
+        self.assertNotIn('ZXQ',[r['request'] for r in ranked])
+        self.assertEqual(len(rows),4)
+        self.assertEqual(rank_history(rows,'',relevance,now),rows)
+
+    def test_project_forget_is_scoped(self):
+        from context_memory import ContextMemory
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            a=m.projects.activate('A',True)
+            b=m.projects.activate('B',True)
+            m.projects.save(a,rows=['Keep design'])
+            m.record(('project',a),'task','Open app','Done','verified')
+            m.record(('project',b),'task','Open app','Done','verified')
+            key=m.project_tasks(('project',a))[0][0]
+            m.delete_project_task(('project',b),key)
+            self.assertEqual(len(m.project_tasks(('project',a))),1)
+            self.assertEqual(len(m.project_tasks(('project',b))),1)
+            m.delete_project_task(('project',a),key)
+            self.assertEqual(m.project_tasks(('project',a)),[])
+            self.assertEqual(m.projects.get(a)[1],['Keep design'])
+            self.assertEqual(m.recent_task(('project',b)),'Open app')
