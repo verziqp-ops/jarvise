@@ -85,3 +85,61 @@ class TestSemanticIntent(unittest.TestCase):
         self.assertNotIn('send',choices)
         self.assertNotIn('change_scope',choices)
         self.assertFalse(schema()['additionalProperties'])
+
+
+class TestMemoryFoundation(unittest.TestCase):
+    def test_opt_in_persistence_and_scope_isolation(self):
+        from context_memory import ContextMemory
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as td:
+            path=Path(td)/'notes.json'
+            m=ContextMemory(path,history=True)
+            m.record(('desktop',),'task','Open Notepad','Screen completion verified','verified')
+            m.record(('window',1),'task','Window content','Screen completion verified','verified')
+            m.record(('desktop',),'answer','Question','Answer','answer')
+            m.record(('desktop',),'task','password: abc','Not verified','unverified')
+            reloaded=ContextMemory(path,history=True)
+            self.assertEqual(reloaded.recent_task(('desktop',)),'Open Notepad')
+            self.assertIsNone(reloaded.recent_task(('window',1)))
+            self.assertEqual(len(reloaded.past_tasks()),1)
+            self.assertIn('Open Notepad',reloaded.prompt(('desktop',)))
+            self.assertNotIn('Open Notepad',reloaded.prompt(('window',1)))
+            reloaded.set_history(False)
+            self.assertEqual(reloaded.past_tasks(),[])
+            reloaded.record(('desktop',),'task','Private temporary task','Stopped','stopped')
+            reloaded.set_history(True)
+            self.assertEqual(len(reloaded.past_tasks()),1)
+            reloaded.delete_task(reloaded.past_tasks()[0][0])
+            self.assertEqual(reloaded.past_tasks(),[])
+            reloaded.record(('desktop',),'task','Test','Stopped','stopped')
+            reloaded.clear()
+            self.assertIsNone(ContextMemory(path,history=True).recent_task(('desktop',)))
+
+    def test_default_does_not_create_journal(self):
+        from context_memory import ContextMemory
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as td:
+            path=Path(td)/'notes.json'
+            m=ContextMemory(path)
+            m.record(('desktop',),'task','Test','Stopped','stopped')
+            self.assertFalse((path.parent/'Memory'/'tasks.sqlite').exists())
+            self.assertEqual(ContextMemory(path).past_tasks(),[])
+
+    def test_retention_and_bounded_context(self):
+        import sqlite3
+        from context_memory import ContextMemory,MAX_PROMPT
+        from memory_store import MAX_EVENTS
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from contextlib import closing
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            for i in range(MAX_EVENTS+2):
+                m.record(('desktop',),'task','Task '+str(i),'Sent','sent')
+            self.assertEqual(len(m.past_tasks(MAX_EVENTS)),MAX_EVENTS)
+            with closing(sqlite3.connect(m.journal.path)) as db,db:
+                db.execute("UPDATE events SET saved='2000-01-01 00:00:00' WHERE id=(SELECT MIN(id) FROM events)")
+            self.assertEqual(len(m.past_tasks(MAX_EVENTS)),MAX_EVENTS-1)
+            self.assertLessEqual(len(m.prompt(('desktop',))),MAX_PROMPT)

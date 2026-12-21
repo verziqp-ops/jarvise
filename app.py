@@ -110,7 +110,8 @@ class Freefall(Panel):
         self.cfg=brain.HOME/'settings.json'
         try: options=json.loads(self.cfg.read_text('utf8')) if not preview else {}
         except (OSError,ValueError): options={}
-        self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True))
+        self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True),history=options.get('task_history',False))
+        self.memory_history.setChecked(self.memory.history)
         self.memory_toggle.setChecked(self.memory.enabled)
         self.terms_path=brain.HOME/'terms.txt'
         self.terms={}
@@ -167,6 +168,8 @@ class Freefall(Panel):
         self.gpu.currentIndexChanged.connect(self.changed)
         self.cuda_download.clicked.connect(self.download_cuda)
         self.memory_toggle.toggled.connect(self.change_memory)
+        self.memory_history.toggled.connect(self.change_task_history)
+        self.memory_inspect.clicked.connect(self.inspect_task_history)
         self.voice_review.toggled.connect(self.change_voice_review)
         self.visual_tasks.toggled.connect(self.change_visual_tasks)
         self.qwen.currentIndexChanged.connect(self.changed)
@@ -219,7 +222,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -668,11 +671,15 @@ class Freefall(Panel):
         self.memory_edit.setText(self.t('Переглянути / змінити нотатки','Посмотреть / изменить заметки'))
         self.memory_clear.setText(self.t('Очистити пам’ять','Очистить память'))
         self.memory_edit.setEnabled(self.memory.enabled)
-        self.memory_note.setText(self.t('Історія — лише до закриття. Нотатки — локально на E:.','История — только до закрытия. Заметки — локально на E:.'))
-        if self.memory.error:self.memory_note.setText(self.t('Не вдалося прочитати нотатки.','Не удалось прочитать заметки.'))
+        self.memory_history.setEnabled(self.memory.enabled)
+        self.memory_inspect.setEnabled(self.memory.enabled and self.memory.history)
+        self.memory_history.setText(self.t('Зберігати історію завдань','Сохранять историю задач')+(' · ON' if self.memory.history else ' · OFF'))
+        self.memory_inspect.setText(self.t('Журнал завдань','Журнал задач'))
+        self.memory_note.setText(self.t('На E: · до 300 завдань / 30 днів. Приватні вікна — лише RAM.','На E: · до 300 задач / 30 дней. Частные окна — только RAM.') if self.memory.history else self.t('Історія — лише до закриття. Нотатки — локально на E:.','История — только до закрытия. Заметки — локально на E:.'))
+        if self.memory.error:self.memory_note.setText(self.t('Помилка локальної пам’яті. Перевір диск E:.','Ошибка локальной памяти. Проверь диск E:.'))
 
     def change_memory(self,on):
-        if self.agent or self.busy or self.pending or self.realtime_audio is not None:self.abort()
+        if self.agent or self.busy or self.pending or self.realtime_audio is not None or self.semantic_job:self.abort()
         self.memory.set_enabled(on)
         self.memory_labels()
         if not self.preview:
@@ -682,6 +689,46 @@ class Freefall(Panel):
                 self.cfg.write_text(json.dumps(settings),'utf8')
             except (OSError,ValueError,TypeError):
                 self.memory_note.setText(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
+
+    def change_task_history(self,on):
+        from PySide6.QtWidgets import QMessageBox
+        if on:
+            self.authorizing=True
+            try:
+                ok=QMessageBox.question(self,'Jarvis',self.t('Зберігати текст завдань і статус на E: до 30 днів? Без аудіо, знімків екрана, відповідей і приватних вікон. База без додаткового шифрування. Не диктуй секрети.','Хранить текст задач и статус на E: до 30 дней? Без аудио, снимков экрана, ответов и частных окон. База без дополнительного шифрования. Не диктуй секреты.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+            finally:self.authorizing=False
+            if not ok:
+                self.memory_history.blockSignals(True)
+                self.memory_history.setChecked(False)
+                self.memory_history.blockSignals(False)
+                return
+        self.memory.set_history(on)
+        self.memory_labels()
+        if not self.preview:
+            try:
+                settings=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
+                settings['task_history']=bool(on)
+                self.cfg.write_text(json.dumps(settings),'utf8')
+            except (OSError,ValueError,TypeError):
+                self.memory_note.setText(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
+
+    def inspect_task_history(self,*_):
+        if not self.memory.enabled or not self.memory.history:return
+        from PySide6.QtWidgets import QInputDialog,QMessageBox
+        import sqlite3
+        rows=self.memory.past_tasks(100)
+        if not rows:
+            self.say(self.t('Журнал порожній або недоступний.','Журнал пуст или недоступен.'))
+            return
+        labels=[f'#{key} · {stamp} UTC · {status} · {request}' for key,request,status,stamp in rows]
+        self.authorizing=True
+        try:
+            selected,ok=QInputDialog.getItem(self,'Jarvis',self.t('Історія завдань. Вибери запис для видалення або закрий.','История задач. Выбери запись для удаления или закрой.'),labels,0,False)
+            if ok and QMessageBox.question(self,'Jarvis',self.t('Видалити цей запис?','Удалить эту запись?'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:
+                try:self.memory.delete_task(rows[labels.index(selected)][0])
+                except (OSError,sqlite3.Error,ValueError):
+                    self.say(self.t('Не вдалося видалити запис.','Не удалось удалить запись.'))
+        finally:self.authorizing=False
 
     def edit_memory(self,*_):
         if not self.memory.enabled:return
@@ -703,13 +750,14 @@ class Freefall(Panel):
         from PySide6.QtWidgets import QMessageBox
         self.authorizing=True
         try:
-            ok=QMessageBox.question(self,self.t('Пам’ять','Память'),self.t('Очистити історію сеансу та всі збережені нотатки?','Очистить историю сеанса и все сохранённые заметки?'),
+            ok=QMessageBox.question(self,self.t('Пам’ять','Память'),self.t('Очистити історію сеансу, локальний журнал і всі збережені нотатки?','Очистить историю сеанса, локальный журнал и все сохранённые заметки?'),
                 QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
         finally:self.authorizing=False
         if not ok:return
-        if self.agent or self.busy or self.pending or self.realtime_audio is not None:self.abort()
+        if self.agent or self.busy or self.pending or self.realtime_audio is not None or self.semantic_job:self.abort()
+        import sqlite3
         try:self.memory.clear()
-        except OSError:
+        except (OSError,sqlite3.Error):
             self.memory_note.setText(self.t('Не вдалося видалити файл нотаток.','Не удалось удалить файл заметок.'))
             return
         self.memory_labels()
@@ -908,7 +956,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -1420,7 +1468,7 @@ class Freefall(Panel):
         token=threading.Event()
         rows=tuple(self.ideas.rows)
         self.semantic_job=(token,self.scope(),self.agent,self.live_goal,self.paused_goal,self.repeat_action,self.idea_recording,rows,self.cancel,text,active)
-        request=json.dumps({'utterance':text,'active_task':self.live_goal.render() if self.live_goal else (self.active_task if active else ''),'paused':bool(self.paused_goal),'recording':self.idea_recording,'last_idea':rows[-1] if rows else None,'has_ideas':bool(rows),'has_chat':bool(getattr(self,'chat_window',None))},ensure_ascii=False)
+        request=json.dumps({'utterance':text,'active_task':self.live_goal.render() if self.live_goal else (self.active_task if active else ''),'paused':bool(self.paused_goal),'recording':self.idea_recording,'last_idea':rows[-1] if rows else None,'has_ideas':bool(rows),'has_chat':bool(getattr(self,'chat_window',None)),'memory':self.memory.prompt(self.scope())},ensure_ascii=False)
         lang=self.lang()
         self.listener_note.setText(self.t('Розумію суть фрази…','Понимаю смысл фразы…'))
         def run():

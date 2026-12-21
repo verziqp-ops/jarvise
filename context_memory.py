@@ -1,9 +1,11 @@
-"""Bounded local context. Session records stay in RAM; only user-edited notes persist."""
+"""Working memory, user notes and opt-in desktop task journal."""
 import json
 import os
 import re
 import tempfile
 from collections import deque
+import sqlite3
+from memory_store import TaskJournal
 
 MAX_NOTES=12
 MAX_NOTE=160
@@ -18,8 +20,10 @@ def clean(value,limit):
     return text[:limit]
 
 class ContextMemory:
-    def __init__(self,path,enabled=True):
+    def __init__(self,path,enabled=True,history=False):
         self.path=path
+        self.history=bool(history)
+        self.journal=TaskJournal(path.parent/'Memory'/'tasks.sqlite') if path is not None else None
         self.enabled=bool(enabled)
         self.records=deque(maxlen=MAX_RECORDS)
         self.notes=[]
@@ -74,10 +78,27 @@ class ContextMemory:
                 if os.path.exists(temp):os.unlink(temp)
         self.notes=notes
 
+    def set_history(self,on):
+        self.history=bool(on)
+        if not on:self.records.clear()
+
+    def past_tasks(self,limit=8):
+        if not self.enabled or not self.history or self.journal is None:return []
+        try:return self.journal.recent(limit)
+        except (OSError,sqlite3.Error,ValueError) as exc:
+            self.error=type(exc).__name__
+            return []
+
+    def delete_task(self,key):
+        if self.journal is not None:self.journal.delete(key)
+        self.records.clear()
+
     def clear(self):
         self.records.clear()
         self.notes=[]
         if self.path is not None:self.path.unlink(missing_ok=True)
+        if self.journal is not None:self.journal.clear()
+        self.error=''
 
     def record(self,scope,kind,request,outcome,status):
         if not self.enabled or kind not in ('answer','task','action'):return
@@ -86,11 +107,18 @@ class ContextMemory:
         if not request or not outcome:return
         if status not in ('answer','verified','unverified','stopped','sent'):return
         self.records.append((scope,kind,request,outcome,status))
+        # Never persist ephemeral private window identities or answers.
+        if self.history and self.journal is not None and scope in ('desktop',('desktop',)) and kind=='task' and status in ('verified','unverified','stopped','sent'):
+            try:self.journal.add(request,status)
+            except (OSError,sqlite3.Error,ValueError) as exc:self.error=type(exc).__name__
 
     def recent_task(self,scope):
         if self.enabled:
             for s,k,request,outcome,status in reversed(self.records):
                 if s==scope and k=='task':return request
+            if scope in ('desktop',('desktop',)):
+                past=self.past_tasks(1)
+                if past:return past[0][1]
         return None
 
     def prompt(self,scope):
@@ -99,9 +127,17 @@ class ContextMemory:
         # data, never as user authorization. No other window's task history.
         records=[dict(kind=k,request=q,outcome=a,status=v) for s,k,q,a,v in self.records if s==scope][-4:]
         notes=self.notes[-6:]
-        while records or notes:
-            body=json.dumps(dict(notes=notes,recent=records),ensure_ascii=False,separators=(',',':'))
+        past=[]
+        if scope in ('desktop',('desktop',)):
+            seen={r['request'] for r in records}
+            for _,request,status,stamp in self.past_tasks(6):
+                if request in seen:continue
+                seen.add(request)
+                past.append(dict(request=request,status=status,saved=stamp))
+        while records or notes or past:
+            body=json.dumps(dict(notes=notes,recent=records,previous_tasks=past),ensure_ascii=False,separators=(',',':'))
             if len(body)<=MAX_PROMPT:return body
-            if records:records.pop(0)
+            if past:past.pop()
+            elif records:records.pop(0)
             else:notes=notes[1:]
         return ''
