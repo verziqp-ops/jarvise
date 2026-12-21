@@ -106,19 +106,78 @@ def start_search_field(target,point,label,desktop,cancelled):
     return (not cancelled.is_set() and len(matches)==1 and
         max(abs(a-b) for a,b in zip(matches[0]['point'],point))<=8 and desktop.target(point)==target and g.GetForegroundWindow()==root)
 
-def routine_step(op,kind,target,text,bound,desktop,cancelled,*,point=None,label=''):
+def ordinary_open_names(goal):
+    """Positive, narrow evidence for an explicit ordinary application goal.
+    The aliases validate a result; they never determine cursor coordinates."""
+    from control import parse,action_request,spoken_question
+    from voice_review import read_only_request
+    if not isinstance(goal,str) or read_only_request(goal) or spoken_question(goal) or not action_request(goal):return set()
+    actions=parse(goal)
+    if len(actions)!=1 or actions[0][0]!='open':return set()
+    return {
+        'калькулятор':{'calculator','калькулятор'},
+        'блокнот':{'notepad','блокнот'},
+        'провідник':{'file explorer','провідник','проводник'},
+        'проводник':{'file explorer','провідник','проводник'},
+        'paint':{'paint'},
+        'google':{'google','google chrome','chrome','браузер google chrome'},
+        'spotify':{'spotify'},
+    }.get(actions[0][1],set())
+
+def ordinary_search_result(target,point,label,desktop,cancelled,goal):
+    """Only an explicit requested ordinary app, with an app-typed search
+    result corroborated by the actual Windows Search host and fresh UIA."""
+    from uia_read import normalize_label,inspect_window
+    from control import system_search_host
+    from native_client import executable_path
+    from background import Bound
+    import win32process
+    names=ordinary_open_names(goal)
+    if not names or point is None or cancelled.is_set():return False
+    # Require the provider's app suffix, not an arbitrary matching filename,
+    # web result, command or settings item. Unsupported layouts stay manual.
+    suffixes=('app','application','програма','додаток','приложение')
+    app_labels={n+' '+suffix for n in names for suffix in suffixes}
+    name=normalize_label(label)
+    if name not in names|app_labels:return False
+    g=desktop.win
+    child,pid=target
+    root=g.GetAncestor(child,2)
+    if root!=g.GetForegroundWindow() or desktop.target(point)!=target:return False
+    tid,actual_pid=win32process.GetWindowThreadProcessId(root)
+    if actual_pid!=pid:return False
+    if not system_search_host(executable_path(Bound((root,pid,tid))),os.environ.get('SystemRoot',r'C:\Windows')):return False
+    rows=inspect_window(root,pid,(0,0),desktop.size,cancelled,timeout=1.5)
+    matches=[r for r in rows if r.get('type') in ('ControlType.Button','ControlType.ListItem') and normalize_label(r['name']) in app_labels]
+    return (not cancelled.is_set() and len(matches)==1 and
+        max(abs(a-b) for a,b in zip(matches[0]['point'],point))<=8 and
+        desktop.target(point)==target and g.GetForegroundWindow()==root)
+
+def routine_step(op,kind,target,text,bound,desktop,cancelled,*,point=None,label='',goal='',navigation_target=None):
     """Positive allowlist of input capabilities, not task scripts.
-    External submissions, app launches, unverified controls, deletion,
-    repeated input, file operations and system changes remain reviewed."""
+    Only verified ordinary editor/search operations and explicit ordinary
+    application results qualify. Other launches, external submissions,
+    unverified controls, deletion and system changes remain reviewed."""
     if kind!='task' or cancelled.is_set():return False
     try:
-        from background import Bound
-        if bound is None:
+        from background import Bound,ScreenCursor
+        from uia_read import normalize_label
+        if bound is None or isinstance(bound,ScreenCursor):
+            virtual=isinstance(bound,ScreenCursor)
+            focus=bound.focused_edit if virtual else desktop.focused_edit
+            if virtual and point is not None and op=='click' and bound.child()!=target:return False
             if op=='type' and isinstance(target,tuple) and target[0]=='search':
                 from control import valid_search_text
-                return valid_search_text(text) and desktop.focused_edit()[0]==target
+                return valid_search_text(text) and focus()[0]==target and (not virtual or normalize_label(text) in ordinary_open_names(goal))
             if point is None:return False
-            if op=='click' and (search_button(target,point,label,desktop,cancelled) or start_search_field(target,point,label,desktop,cancelled)):return True
+            if op=='click' and (search_button(target,point,label,desktop,cancelled) or start_search_field(target,point,label,desktop,cancelled) or ordinary_search_result(target,point,label,desktop,cancelled,goal)):return True
+            if virtual:
+                if op in ('type','edit_key'):
+                    if len(target)!=4 or type(target[0]) is not int or focus()[0]!=target or bound.editor is None:return False
+                    return editor_step(op,target[3],text,bound.editor,cancelled)
+                if op not in ('click','double','up','down'):return False
+                b=bound.editor_at(point,target)
+                return editor_step(op,target[0],text,b,cancelled)
             import win32process
             g=desktop.win
             if op=='type':

@@ -292,3 +292,7 @@ A command submitted during background screen narration waits for the current rea
 ### Intent action/answer conflict
 
 A positively recognized single explicit open request is routed to reviewed visual planning even when the model classifies it as an informational answer, screen reading or pointing. Original text and current input scope are preserved; no shortcut is executed directly. Other positively recognized imperative goals receive a compact second opinion when classified as an answer, and unresolved conflicts retain the user text instead of displaying a tutorial. Genuine questions and active-task/recording/paused contexts retain their separate behavior. Regression tests exercise the reported Calculator/Google action-as-answer failure and negative cases; interactive Windows completion is not established by these tests.
+
+### Routine automation for the virtual cursor
+
+The existing default-on routine mode now applies to verified whole-screen virtual Windows Search clicks, literal search terms matching an explicit supported ordinary app goal, positively identified app-typed results from the real Windows Search host, and supported classic Notepad controls. Unknown results or unsupported UIA providers remain manual; no automatic web submission, deletion, arbitrary drag, system change or repeat approval. Existing stale-target, cancellation, speech interlock and scope checks remain active. This is a targeted reduction in prompts, not unrestricted autonomous input. Interactive Windows compatibility still needs testing.

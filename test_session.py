@@ -855,3 +855,49 @@ class TestReadOnlyModelRecovery(unittest.TestCase):
         self.assertIn('model_unavailable',agent.learning_events)
         agent.stop()
         agent.outbox.get(timeout=15)
+
+
+class TestVirtualRoutineApproval(unittest.TestCase):
+    def test_virtual_search_and_editor_keep_positive_checks(self):
+        from unittest.mock import Mock,patch
+        from background import ScreenCursor
+        from threading import Event
+        import drafts
+        d=Mock()
+        d.size=(800,600)
+        c=ScreenCursor(d)
+        target=('search',1,2,3,(4,))
+        c.focused_edit=Mock(return_value=(target,(10,10)))
+        def allow(text,goal,kind='task'):
+            return drafts.routine_step('type',kind,target,text,c,d,Event(),point=(10,10),goal=goal)
+        self.assertTrue(allow('Calculator','відкрий калькулятор'))
+        self.assertFalse(allow('cmd /c test','відкрий калькулятор'))
+        self.assertFalse(allow('Calculator','як відкрити калькулятор?'))
+        self.assertFalse(allow('Calculator','відкрий калькулятор','repeat'))
+        self.assertFalse(allow('Spotify','відкрий калькулятор'))
+        self.assertFalse(drafts.routine_step('enter','task',target,None,c,d,Event(),goal='відкрий калькулятор'))
+        c.focused_edit.return_value=(('search',1,2,3,(9,)),(10,10))
+        self.assertFalse(allow('Calculator','відкрий калькулятор'))
+
+    def test_virtual_click_only_verified_routine_targets(self):
+        from unittest.mock import Mock,patch
+        from background import ScreenCursor
+        from threading import Event
+        import drafts
+        d=Mock()
+        d.size=(800,600)
+        c=ScreenCursor(d)
+        target=(123,456)
+        c.child=Mock(return_value=target)
+        c.editor_at=Mock(side_effect=ValueError('not an editor'))
+        with patch('drafts.search_button',return_value=True),patch('drafts.start_search_field',return_value=False),patch('drafts.ordinary_search_result',return_value=False):
+            self.assertTrue(drafts.routine_step('click','task',target,None,c,d,Event(),point=(10,10),label='Search',goal='відкрий калькулятор'))
+        with patch('drafts.search_button',return_value=False),patch('drafts.start_search_field',return_value=False),patch('drafts.ordinary_search_result',return_value=False):
+            self.assertFalse(drafts.routine_step('click','task',target,None,c,d,Event(),point=(10,10),label='Delete',goal='відкрий калькулятор'))
+        self.assertFalse(drafts.routine_step('drag','task',target,None,c,d,Event(),point=(10,10),goal='відкрий калькулятор'))
+
+    def test_known_app_goal_not_question_or_negation(self):
+        import drafts
+        self.assertIn('calculator',drafts.ordinary_open_names('відкрий калькулятор'))
+        for text in ('Як відкрити калькулятор?', 'не відкрий калькулятор','відкрий щось','відкрий калькулятор і видали файл'):
+            self.assertFalse(drafts.ordinary_open_names(text))

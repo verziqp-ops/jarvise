@@ -751,7 +751,7 @@ class Freefall(Panel):
 
     def routine_labels(self,*_):
         self.routine_mode.setText(self.t('Авто: звичайні перевірені дії','Авто: обычные проверенные действия')+(' · ON' if self.routine_mode.isChecked() else ' · OFF'))
-        self.routine_mode.setToolTip(self.t('Без повторних підтверджень: перевірена кнопка Windows Search, текст пошуку, введення та навігація в класичному Блокноті. Інші дії — з погодженням. Esc — стоп.','Без повторных подтверждений: проверенная кнопка Windows Search, текст поиска, ввод и навигация в классическом Блокноте. Другие действия — с согласованием. Esc — стоп.'))
+        self.routine_mode.setToolTip(self.t('Без повторних підтверджень: перевірений пошук Windows, доступні результати запуску звичайних програм, введення та навігація в класичному Блокноті, також для другого курсора. Невідомі та ризиковані дії — з погодженням. Esc — стоп.','Без повторных подтверждений: проверенный поиск Windows, доступные результаты запуска обычных программ, ввод и навигация в классическом Блокноте, также для второго курсора. Неизвестные и рискованные действия — с согласованием. Esc — стоп.'))
 
     def set_draft(self,text,persist=True):
         if self.project_id and persist:
@@ -2521,7 +2521,7 @@ class Freefall(Panel):
             label=getattr(self.agent,'target_label','')
             if label:action+=' · '+label[:96]
         label=getattr(self.agent,'target_label','') if self.agent else ''
-        automatic=bool(self.routine_mode.isChecked() and self.agent and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,self.agent.cancel,point=p,label=label))
+        automatic=bool(self.routine_mode.isChecked() and self.agent and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,self.agent.cancel,point=p,label=label,goal=self.active_task))
         if kind=='repeat':
             self.say(action+' · '+self.t('Повторювати раз на секунду? Перевір ціль. Не використовуй для покупок, видалень чи переказів. Esc — стоп.','Повторять раз в секунду? Проверь цель. Не используй для покупок, удаления или переводов. Esc — стоп.'))
         elif automatic:self.say(action+' · '+self.t('Авто · Esc — стоп','Авто · Esc — стоп'))
@@ -2537,7 +2537,7 @@ class Freefall(Panel):
                 if input_interlocked(self):
                     self.approve.show()
                     return  # Require fresh explicit approval after interruption.
-                if self.routine_mode.isChecked() and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel,point=p,label=label):
+                if self.routine_mode.isChecked() and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel,point=p,label=label,goal=self.active_task):
                     self.confirm()
                 else:
                     self.approve.show()
