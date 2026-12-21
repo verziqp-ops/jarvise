@@ -1,0 +1,71 @@
+"""One visible Edge profile for reviewed ChatGPT drafts."""
+import threading
+import queue
+from urllib.parse import urlsplit
+
+class ChatWindow:
+    def __init__(self, folder):
+        self.folder=folder
+        self.jobs=queue.Queue()
+        self.thread=threading.Thread(target=self._run,daemon=True)
+        self.thread.start()
+
+    def call(self,command,text,cancel):
+        result=queue.Queue(1)
+        self.jobs.put((command,text,cancel,result))
+        while not cancel.is_set():
+            try:
+                ok,value=result.get(timeout=.1)
+                if ok:return value
+                raise ValueError(value)
+            except queue.Empty:pass
+        raise InterruptedError
+
+    def _run(self):
+        from playwright.sync_api import sync_playwright
+        context=None
+        page=None
+        pending=None
+        with sync_playwright() as browser:
+            while True:
+                command,text,cancel,result=self.jobs.get()
+                if command=='close':break
+                try:
+                    if cancel.is_set():raise InterruptedError
+                    if page is None or page.is_closed():
+                        if command=='send':raise ValueError('Open the draft again.')
+                        if context:context.close()
+                        context=browser.chromium.launch_persistent_context(str(self.folder),channel='msedge',headless=False)
+                        page=context.pages[0]
+                        page.goto('https://chatgpt.com/',wait_until='domcontentloaded',timeout=30000)
+                        pending=None
+                    page.bring_to_front()
+                    url=page.url
+                    if urlsplit(url).scheme!='https' or urlsplit(url).netloc!='chatgpt.com':
+                        raise ValueError('Select the conversation on chatgpt.com.')
+                    if command=='open':
+                        result.put((True,'ChatGPT · вибери потрібний чат'))
+                        continue
+                    editor=page.locator('#prompt-textarea:visible')
+                    if editor.count()!=1:raise ValueError('Select a chat and finish signing in.')
+                    existing=editor.inner_text().strip()
+                    if cancel.is_set():raise InterruptedError
+                    if command=='fill':
+                        if existing and pending!=(url,existing):raise ValueError('There is another draft in this chat.')
+                        editor.fill(text,timeout=2500)
+                        actual=editor.inner_text().strip()
+                        if page.url!=url or actual!=text.strip():raise ValueError('Draft verification failed.')
+                        pending=(url,actual)
+                        status='Чернетка в чаті. Перевір текст.'
+                    elif command=='send':
+                        if pending!=(url,existing) or not existing:raise ValueError('Draft or chat changed.')
+                        button=page.locator('button[data-testid="send-button"]:visible')
+                        if button.count()!=1 or not button.is_enabled():raise ValueError('Send unavailable.')
+                        if cancel.is_set():raise InterruptedError
+                        pending=None
+                        button.click(timeout=2000)
+                        status='Натиснуто кнопку надсилання.'
+                    else:raise ValueError('Unknown request')
+                    result.put((True,status))
+                except Exception as exc:result.put((False,str(exc)[:200]))
+            if context:context.close()
