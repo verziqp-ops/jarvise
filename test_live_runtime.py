@@ -975,3 +975,20 @@ class TestRustRecoveryParity(unittest.TestCase):
         self.assertTrue(similar(a,b,8))
         self.assertFalse(similar(a,b,7))
         self.assertFalse(similar(a,Image.new('L',(11,10)),8))
+
+
+class TestVirtualCursorSemanticParity(unittest.TestCase):
+    def test_exact_echo_only_is_accepted(self):
+        from semantic_intent import parse
+        raw='{"kind":"task","text":"Відкрий Google"}'
+        self.assertEqual(parse(raw,utterance='Відкрий Google'),('task',''))
+        self.assertEqual(parse(raw,utterance='Відкрий блокнот'),('clarify',''))
+        self.assertEqual(parse(raw,utterance='Відкрий Google',active=True),('clarify',''))
+        self.assertEqual(parse(raw,utterance='Відкрий Google',recording=True),('clarify',''))
+
+    def test_whole_desktop_memory_shared_but_window_isolated(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        for scope,expected in [(('desktop',),('desktop',)),(('virtual-desktop',),('desktop',)),(('window',1,2,3),('window',1,2,3))]:
+            ui=SimpleNamespace(scope=lambda:scope,project_id=None)
+            self.assertEqual(Freefall.memory_context_scope(ui),expected)

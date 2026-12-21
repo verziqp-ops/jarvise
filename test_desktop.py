@@ -448,3 +448,56 @@ class TestExplorerControl(unittest.TestCase):
             desktop.focused_edit.return_value=(('search',1,2,3,(4,)),(20,30))
             with self.assertRaises(ValueError):control.Desktop.submit_address(desktop,target,cancel)
             desktop.keys.assert_not_called()
+
+
+class TestVirtualDesktopEditor(unittest.TestCase):
+    def test_anchor_and_text_never_move_system_mouse(self):
+        from unittest.mock import Mock,patch
+        from background import ScreenCursor
+        from threading import Event
+        d=Mock()
+        d.size=(800,600)
+        d.os._user32.GetSystemMetrics.side_effect=lambda n:(800,600)[n]
+        d.target.return_value=(123,456)
+        d.win.IsWindowVisible.return_value=True
+        d.win.IsWindowEnabled.return_value=True
+        d.win.GetClassName.return_value='Edit'
+        d.win.GetAncestor.return_value=100
+        d.win.ScreenToClient.return_value=(20,30)
+        b=Mock()
+        b.hwnd,b.pid,b.tid=100,456,789
+        b.g.ClientToScreen.return_value=(50,60)
+        b.child_at.return_value=123
+        b.focused_edit.return_value=(123,(20,30))
+        cursor=ScreenCursor(d)
+        cursor.shift((50,60))
+        with patch('background.Bound',return_value=b),patch.dict('sys.modules',win32process=Mock(GetWindowThreadProcessId=Mock(return_value=(789,456)))):
+            cursor.mouse('click',1,(123,456))
+            b.mouse.assert_called_once_with('click',1,123)
+            target,point=cursor.focused_edit()
+            self.assertEqual(target,(100,456,789,123))
+            self.assertEqual(point,(50,60))
+            cursor.typing('hello',Event(),target)
+            b.typing.assert_called_once()
+            d.target.return_value=(321,456)
+            with self.assertRaises(ValueError):cursor.typing('hello',Event(),target)
+            self.assertIsNone(cursor.editor)
+        d.move.assert_not_called()
+
+    def test_right_click_and_anchor_clear(self):
+        from unittest.mock import Mock
+        from background import ScreenCursor
+        d=Mock()
+        d.size=(800,600)
+        d.os._user32.GetSystemMetrics.side_effect=lambda n:(800,600)[n]
+        d.target.return_value=(123,456)
+        d.win.IsWindowVisible.return_value=True
+        d.win.IsWindowEnabled.return_value=True
+        d.win.GetClassName.return_value='Button'
+        d.win.ScreenToClient.return_value=(20,30)
+        cursor=ScreenCursor(d)
+        cursor.editor=Mock()
+        cursor.mouse('right',1,(123,456))
+        self.assertIsNone(cursor.editor)
+        self.assertEqual([c.args[1] for c in d.win.PostMessage.call_args_list],[0x204,0x205])
+        d.move.assert_not_called()

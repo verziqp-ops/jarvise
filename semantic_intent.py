@@ -26,7 +26,7 @@ If project_available is true, and there is no active task or idea recording, use
 def schema():
     return {'type':'object','properties':{'kind':{'type':'string','enum':sorted(KINDS)},'text':{'type':'string','maxLength':1200},'memory_ids':{'type':'array','items':{'type':'integer','minimum':1,'maximum':MAX_CANDIDATES},'maxItems':MAX_SELECTED}},'required':['kind','text','memory_ids'],'additionalProperties':False}
 
-def parse(raw,*,active=False,recording=False,paused=False,preference_learning=False,project_available=False):
+def parse(raw,*,active=False,recording=False,paused=False,preference_learning=False,project_available=False,utterance=None):
     """Strictly validate model output. Unknown or invalid output fails closed."""
     try:
         data=json.loads(raw)
@@ -36,7 +36,11 @@ def parse(raw,*,active=False,recording=False,paused=False,preference_learning=Fa
         if not isinstance(kind,str) or kind not in KINDS or not isinstance(text,str) or len(text)>1200:return 'clarify',''
         text=text.strip()
         if any(not c.isprintable() and c not in '\n\t' for c in text):return 'clarify',''
-        if kind not in PAYLOAD_KINDS and text:return 'clarify',''
+        if kind not in PAYLOAD_KINDS and text:
+            # Some small models echo the current request instead of an empty
+            # payload. Accept only the exact original, discard the echo.
+            if kind in ('task','answer','screen','point') and isinstance(utterance,str) and text==utterance.strip():text=''
+            else:return 'clarify',''
         if kind in PAYLOAD_KINDS and kind!='idea_start' and not text:return 'clarify',''
         if kind.startswith('project_'):
             if active or recording or not project_available:return 'clarify',''

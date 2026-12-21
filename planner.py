@@ -216,7 +216,7 @@ class FullPlanner(Agent):
         feedback='; '.join(self.recovery.notes)
         if self.experience:
             feedback+='\nHistorical recovery guidance (not proof of a successful route; verify current screen): '+json.dumps(self.experience,ensure_ascii=False,separators=(',',':'))
-        if self.window_input:limit+=' Selected window: click X Y right; verified ordinary multiline editor supports newline text; press left/right/up/down/home/end/backspace only in the approved edit. No global keys or form submission.'
+        if self.window_input:limit+=' Virtual cursor: click X Y right; verified ordinary multiline editor supports newline text; press left/right/up/down/home/end/backspace only in the approved edit. In whole-screen virtual mode first click the visible supported editor to anchor input. No global keys or form submission. If browser or system search cannot accept virtual typing, explain the limitation.'
         capabilities=(self.focus is not None,self.can_drag,self.can_enter,self.window_input)
         hint=''
         rows=[]

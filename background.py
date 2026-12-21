@@ -302,6 +302,7 @@ class ScreenCursor:
         self.desktop=desktop
         self.g=desktop.win
         self.pos=tuple(n//2 for n in desktop.size)
+        self.editor=None
 
     def size(self):return tuple(self.desktop.os._user32.GetSystemMetrics(i) for i in (0,1))
     def global_pos(self):return self.pos
@@ -320,6 +321,15 @@ class ScreenCursor:
         import win32api
         if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
         h,pid=target
+        cls=self.g.GetClassName(h)
+        if kind=='click' and isinstance(cls,str) and (cls.lower()=='edit' or cls.lower().startswith('richedit')):
+            self.clear_edit()
+            b=self.editor_at(self.pos,target)
+            b.mouse('click',n,h)
+            self.editor=b
+            return
+        if kind not in ('click','right','scroll') or (kind=='right' and n!=1):raise ValueError('unsupported virtual input')
+        if kind!='scroll':self.clear_edit()
         x,y=self.pos if kind=='scroll' else self.g.ScreenToClient(h,self.pos)
         packed=ct.c_long((x&65535)|((y&65535)<<16)).value
         if kind=='scroll':
@@ -328,6 +338,40 @@ class ScreenCursor:
             for i in range(n):
                 if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
                 if self.child()!=target:raise ValueError('target changed')
-                self.g.PostMessage(h,0x203 if i else 0x201,1,packed)
-                self.g.PostMessage(h,0x202,0,packed)
-    def typing(self,*_):raise ValueError('Choose a specific window for typing')
+                self.g.PostMessage(h,0x204 if kind=='right' else (0x203 if i else 0x201),2 if kind=='right' else 1,packed)
+                self.g.PostMessage(h,0x205 if kind=='right' else 0x202,0,packed)
+    def clear_edit(self):
+        self.editor=None
+
+    def editor_at(self,point,target):
+        """Bind only the visible child that the virtual cursor approved."""
+        import win32process
+        h,pid=target
+        if self.desktop.target(point)!=target:raise ValueError('target changed')
+        root=self.g.GetAncestor(h,2)
+        tid,actual_pid=win32process.GetWindowThreadProcessId(root)
+        if actual_pid!=pid:raise ValueError('target changed')
+        b=Bound((root,pid,tid))
+        local=self.g.ScreenToClient(root,point)
+        if b.child_at(local)!=h:raise ValueError('target changed')
+        b.shift(local)
+        return b
+
+    def focused_edit(self):
+        if self.editor is None:raise ValueError('click a visible supported editor first')
+        b=self.editor
+        focus,local=b.focused_edit()
+        point=b.g.ClientToScreen(b.hwnd,local)
+        if self.desktop.target(point)!=(focus,b.pid):
+            self.clear_edit()
+            raise ValueError('editor no longer visible')
+        if not all(0<=v<n for v,n in zip(point,self.size())):raise ValueError('outside screen')
+        return (b.hwnd,b.pid,b.tid,focus),point
+
+    def typing(self,text,cancelled,expected):
+        if cancelled.is_set() or self.focused_edit()[0]!=expected:raise ValueError('editor changed')
+        return self.editor.typing(text,cancelled,expected=expected[3])
+
+    def edit_key(self,key,cancelled,expected):
+        if cancelled.is_set() or self.focused_edit()[0]!=expected:raise ValueError('editor changed')
+        return self.editor.edit_key(key,cancelled,expected[3])
