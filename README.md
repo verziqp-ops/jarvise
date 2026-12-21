@@ -260,3 +260,7 @@ An input proposal may carry one optional semantic lookahead (next likely target 
 ### Adaptive Vision · phase 1
 
 A local 320×180 RGB comparison yields up to six coarse changed regions in full-screen normalized coordinates. Widespread changes or a new window invalidate local region hints. The unified visual planner uses adaptive full-frame detail (768 for stable sparse UIA layouts, 1024 normal, 1280 for crowded controls, 1536 on retries, capped by source size). Current-frame encoded alternatives are cached only until the next frame. Fresh UIA, native-resolution target crops and approval/verification gates remain unchanged. This is attention guidance and adaptive resolution, not a cropped-only model or guaranteed speedup; actual inference latency still requires hardware benchmarks.
+
+### Universal Computer Control · phase 1
+
+Primary desktop tasks can now search for named files and photos through the focused Windows File Explorer search box. The client verifies the actual Explorer executable, visible focused UIA edit identity and bounds; accepts literal file queries rather than shell syntax; and permits Enter only after approved typing into that same verified search field. Other input revokes the navigation grant. Search results still require fresh visual selection and approval. The new focus role is shared by world state and predictive hints. This is a GUI search route, not a background filesystem crawl, arbitrary application launcher, game input bypass or general web-form automation. Real Windows Explorer UI testing remains necessary.

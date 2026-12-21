@@ -417,3 +417,34 @@ class TestLocalizedSearch(unittest.TestCase):
         crowded=[dict(name='Other '+str(i),type='ControlType.Button',point=(20,20)) for i in range(25)]
         self.assertEqual(json.loads(context_hint(crowded+rows,(800,600)))[0]['name'],name)
         self.assertIsNone(corroborated_center(rows,name,(700,550),(800,600)))
+
+
+class TestExplorerControl(unittest.TestCase):
+    def test_explorer_identity_and_literal_file_search(self):
+        from uia_read import address_info,EXPLORER_SEARCH_NAMES
+        root=r'C:\Windows'
+        self.assertTrue(control.explorer_host(root+r'\explorer.exe',root))
+        self.assertFalse(control.explorer_host(r'C:\Temp\explorer.exe',root))
+        raw=dict(name='Search in Pictures',id=[42,12],rect=[100,20,500,50])
+        self.assertEqual(address_info(raw,(800,600),EXPLORER_SEARCH_NAMES),((42,12),(300,35)))
+        self.assertIsNone(address_info(dict(raw,name='Address bar'),(800,600),EXPLORER_SEARCH_NAMES))
+        self.assertIsNone(address_info(dict(raw,name='Password'),(800,600),EXPLORER_SEARCH_NAMES))
+        for q in ('photo.png','Мої фото','notes.txt','2026 holiday'):
+            self.assertTrue(control.valid_file_query(q),q)
+        for q in ('a.exe','test.lnk','test.ps1','cmd /c test','C:\\Pictures','kind:picture','a&b'):
+            self.assertFalse(control.valid_file_query(q),q)
+
+    def test_explorer_submit_only_current_verified_search_field(self):
+        from unittest.mock import Mock,patch
+        from types import SimpleNamespace
+        target=('explorer_search',1,2,3,(4,))
+        cancel=Mock()
+        cancel.is_set.return_value=False
+        desktop=SimpleNamespace(focused_edit=Mock(return_value=(target,(20,30))),keys=Mock())
+        with patch.dict('sys.modules',win32api=SimpleNamespace(GetAsyncKeyState=lambda key:0)):
+            control.Desktop.submit_address(desktop,target,cancel)
+            desktop.keys.assert_called_once_with(('return',))
+            desktop.keys.reset_mock()
+            desktop.focused_edit.return_value=(('search',1,2,3,(4,)),(20,30))
+            with self.assertRaises(ValueError):control.Desktop.submit_address(desktop,target,cancel)
+            desktop.keys.assert_not_called()

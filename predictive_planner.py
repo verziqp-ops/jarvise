@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import json
 from grounding import response_object,label_name,match_name
 
-CONDITIONS=('target_visible','focus_search','focus_editor','focus_browser','screen_changed')
+CONDITIONS=('target_visible','focus_search','focus_explorer_search','focus_editor','focus_browser','screen_changed')
 ACTIONS=('click','double','right','up','down','type','drag','enter','edit_key')
 CHANGES=('target_region_changed','screen_changed','text_readback_verified')
 

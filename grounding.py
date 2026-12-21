@@ -50,8 +50,8 @@ def corroborated_center(rows,label,point,size):
     if len(matched)!=1:return None
     row=matched[0]
     if row.get('type')=='ControlType.Edit':
-        from uia_read import SEARCH_NAMES,normalize_label
-        if normalize_label(row['name']) not in SEARCH_NAMES:return None
+        from uia_read import SEARCH_NAMES,normalize_label,explorer_search_name
+        if normalize_label(row['name']) not in SEARCH_NAMES and not explorer_search_name(row['name']):return None
     elif row.get('type') not in ('ControlType.Button','ControlType.MenuItem','ControlType.TabItem','ControlType.Hyperlink','ControlType.CheckBox','ControlType.RadioButton','ControlType.ListItem','ControlType.TreeItem'):return None
     center=tuple(row['point'])
     if not all(0<=v<n for v,n in zip(center,size)):return None

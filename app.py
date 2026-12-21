@@ -2470,7 +2470,7 @@ class Freefall(Panel):
             if op in ('type','enter'):
                 target,focus_pos=self.desktop.focused_edit()
                 if p!=focus_pos:raise StaleTarget('focused field moved')
-                if op=='enter' and (target[0]!='browser' or target!=self.browser_typed_target):raise ValueError('browser address must be typed in this task')
+                if op=='enter' and (target[0] not in ('browser','explorer_search') or target!=self.browser_typed_target):raise ValueError('address/search field must be typed in this task')
             elif op=='drag':target=self.desktop.drag_target(p,self.pending_text)
             else:target=self.desktop.target(p)
         self.cursor.place(point)
@@ -2561,6 +2561,7 @@ class Freefall(Panel):
             if win32api.GetAsyncKeyState(27)&0x8000 or (kind=='task' and (not self.agent or self.agent.cancel.is_set())):
                 raise InterruptedError('input cancelled before posting')
             text_verified=False
+            if op not in ('type','enter'):self.browser_typed_target=None
             # Do not retry exceptions from mouse(): an input may already have
             # been posted. Only the pre-input checks above permit recovery.
             if op=='type':
@@ -2569,9 +2570,9 @@ class Freefall(Panel):
                 if self.bound:text_verified=self.bound.typing(text,self.agent.cancel,expected=target) is True
                 else:
                     text_verified=self.desktop.typing(text,self.agent.cancel,expected=target) is True
-                    self.browser_typed_target=target if target[0]=='browser' else None
+                    self.browser_typed_target=target if target[0] in ('browser','explorer_search') else None
             elif op=='enter':
-                if self.secondary or not self.agent or target!=self.browser_typed_target:raise ValueError('unsupported enter')
+                if self.secondary or not self.agent or target!=self.browser_typed_target or target[0] not in ('browser','explorer_search'):raise ValueError('unsupported enter')
                 self.desktop.submit_address(target,self.agent.cancel)
                 self.browser_typed_target=None
             elif op=='edit_key':

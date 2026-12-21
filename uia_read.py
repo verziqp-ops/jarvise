@@ -105,7 +105,7 @@ def sanitize(raw,origin,size):
             name=item['name'];typ=item['type']
             l,t,r,b=map(float,item['rect'])
             if not isinstance(name,str) or not isinstance(typ,str) or not name.strip() or not (l<r and t<b):continue
-            if typ=='ControlType.Edit' and normalize_label(name) not in SEARCH_NAMES:continue
+            if typ=='ControlType.Edit' and normalize_label(name) not in SEARCH_NAMES and not explorer_search_name(name):continue
             # Entire target must be inside the captured client/screen.
             if not (ox<=l<r<=ox+w and oy<=t<b<=oy+h):continue
             point=(int((l+r)/2-ox),int((t+b)/2-oy))
@@ -203,9 +203,21 @@ ConvertTo-Json -InputObject @{name=$p.Name;id=@($e.GetRuntimeId());rect=@($r.Lef
 
 SEARCH_NAMES={'search','search box','search text box','type here to search','search apps settings and documents','search apps files and settings','search for apps settings and documents','search for apps files and settings','пошук','поле пошуку','введіть тут для пошуку','пошук програм налаштувань та документів','пошук програм налаштувань і документів','пошук програм параметрів та документів','пошук програм параметрів і документів','поиск приложений настроек и документов','search for apps settings and files','пошук програм файлів і параметрів','поиск','поле поиска','введите здесь текст для поиска','поиск приложений параметров и документов'}
 
+# Captions may include the folder name; only the verified Explorer process
+# can use this focus role. A caption alone does not authorize input.
+EXPLORER_SEARCH_NAMES=frozenset(('search','search box','search text box','пошук','поле пошуку','поиск','поле поиска'))
+EXPLORER_PREFIXES=('search in ','search this ','пошук у ','пошук в ','пошук на ','поиск в ','поиск на ')
+
+def explorer_search_name(name):
+    n=normalize_label(name)
+    return n in EXPLORER_SEARCH_NAMES or any(n.startswith(prefix) and len(n)>len(prefix) for prefix in EXPLORER_PREFIXES)
+
 def address_info(raw,size,names=ADDRESS_NAMES):
     try:
-        if not isinstance(raw,dict) or normalize_label(raw['name']) not in names:return None
+        if not isinstance(raw,dict) or not isinstance(raw.get('name'),str):return None
+        if names is EXPLORER_SEARCH_NAMES:
+            if not explorer_search_name(raw['name']):return None
+        elif normalize_label(raw['name']) not in names:return None
         identity=raw['id']
         if not isinstance(identity,list) or not 1<=len(identity)<=32 or not all(type(i) is int for i in identity):return None
         rows=sanitize([dict(name=raw['name'],type='Edit',rect=raw['rect'])],(0,0),size)

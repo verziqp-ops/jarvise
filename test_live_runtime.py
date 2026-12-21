@@ -840,3 +840,15 @@ class TestAdaptiveVision(unittest.TestCase):
         self.assertEqual(v.scene,'widespread_changes')
         self.assertEqual(v.regions,())
         self.assertEqual(v.detail([],0),1024)
+
+
+class TestExplorerPerception(unittest.IsolatedAsyncioTestCase):
+    async def test_explorer_focus_survives_perception(self):
+        import threading
+        from realtime_intelligence import read_perception
+        from world_model import WorldModel
+        rows,hint=await read_perception(None,lambda:(('explorer_search',1,2,3,(4,)),(10,20)),(100,100),threading.Event())
+        self.assertEqual(hint,'\nVerified focus: explorer_search')
+        w=WorldModel()
+        w.observe(w.frame(Image.new('RGB',(100,100))),rows,hint)
+        self.assertEqual(w.focus,'explorer_search')

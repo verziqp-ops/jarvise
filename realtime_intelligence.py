@@ -14,7 +14,7 @@ async def read_perception(ui_read,focus,size,cancel):
         if not focus or cancel.is_set():return ''
         try:
             target,_=await asyncio.to_thread(focus)
-            role=target[0] if isinstance(target,tuple) and target[0] in ('browser','search') else 'editor'
+            role=target[0] if isinstance(target,tuple) and target[0] in ('browser','search','explorer_search') else 'editor'
             return '\nVerified focus: '+role
         except Exception:return '\nNo verified text field. Focus a visible field before typing.'
     rows,hint=await asyncio.gather(ui(),focused())

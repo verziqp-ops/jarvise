@@ -120,7 +120,7 @@ class WorldModel:
             return False
         self.controls=safe_rows(rows,self.size)
         self.evidence_revision=revision
-        focus={'\nVerified focus: search':'search','\nVerified focus: browser':'browser','\nVerified focus: editor':'editor',
+        focus={'\nVerified focus: search':'search','\nVerified focus: explorer_search':'explorer_search','\nVerified focus: browser':'browser','\nVerified focus: editor':'editor',
             '\nNo verified text field. Focus a visible field before typing.':'not_verified'}
         self.focus=focus.get(focus_hint,'unknown')
         # An empty UIA read can mean an unsupported interface or read error.

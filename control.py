@@ -164,6 +164,15 @@ def system_search_host(path,root):
     except ValueError:return False
     return len(rel.parts)==2 and rel.name.casefold() in ('searchhost.exe','searchapp.exe','searchui.exe','startmenuexperiencehost.exe') and rel.parts[0].casefold().startswith(('microsoftwindows.client.cbs_','microsoft.windows.search_','microsoft.windows.cortana_','microsoft.windows.startmenuexperiencehost_'))
 
+def explorer_host(path,root):
+    from pathlib import PureWindowsPath
+    return PureWindowsPath(path)==PureWindowsPath(root)/'explorer.exe'
+
+def valid_file_query(text):
+    if not valid_search_text(text):return False
+    s=text.strip().casefold()
+    return not s.endswith(('.exe','.com','.lnk','.url','.dll','.cpl','.reg','.hta','.jar','.msp'))
+
 def valid_address_text(text):
     if not isinstance(text,str) or not text.isprintable() or not 1<=len(text)<=400:return False
     s=text.strip().casefold()
@@ -225,6 +234,15 @@ class Desktop:
                 if cpid==pid and self.win.GetAncestor(child,2)==h:
                     return ('search',h,pid,tid,ident),pos
             raise ValueError('focus the Windows Search field')
+        if explorer_host(path,os.environ.get('SystemRoot',r'C:\Windows')):
+            from uia_read import focused_address,EXPLORER_SEARCH_NAMES
+            info=focused_address(h,pid,self.size,EXPLORER_SEARCH_NAMES)
+            if info and self.win.GetForegroundWindow()==h and self.pid(h)==pid:
+                ident,pos=info
+                child,cpid=self.target(pos)
+                if cpid==pid and self.win.GetAncestor(child,2)==h:
+                    return ('explorer_search',h,pid,tid,ident),pos
+            raise ValueError('focus the File Explorer search field')
         if path.name.lower() in ('chrome.exe','msedge.exe','firefox.exe','brave.exe','opera.exe','vivaldi.exe'):
             from uia_read import focused_address
             info=focused_address(h,pid,self.size)
@@ -242,8 +260,8 @@ class Desktop:
         from context_memory import clean
         if not clean(text,400):raise ValueError('sensitive text')
         if cancelled.is_set() or self.focused_edit()[0]!=expected:raise ValueError('focus changed')
-        if expected[0] in ('browser','search'):
-            valid=valid_address_text(text) if expected[0]=='browser' else valid_search_text(text)
+        if expected[0] in ('browser','search','explorer_search'):
+            valid=valid_address_text(text) if expected[0]=='browser' else (valid_file_query(text) if expected[0]=='explorer_search' else valid_search_text(text))
             if not valid:raise ValueError('unsupported focused text')
             import win32api
             if cancelled.is_set() or win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
@@ -253,7 +271,7 @@ class Desktop:
         return Bound((h,pid,tid)).typing(text,cancelled,expected=focus)
 
     def submit_address(self,expected,cancelled):
-        if cancelled.is_set() or expected[0]!='browser' or self.focused_edit()[0]!=expected:raise ValueError('address focus changed')
+        if cancelled.is_set() or expected[0] not in ('browser','explorer_search') or self.focused_edit()[0]!=expected:raise ValueError('navigation/search focus changed')
         import win32api
         if cancelled.is_set() or win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
         self.keys(('return',))
