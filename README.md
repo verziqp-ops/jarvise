@@ -1,13 +1,32 @@
 # Freefall · Windows x64
 
+### Локальний пошук пам’яті
+
+За ввімкненої пам’яті клієнт відбирає записи поточної області та, для основного робочого столу, дозволену локальну історію завдань. Відбір за словами та фрагментами слів охоплює до 300 записів журналу; модель Qwen вибирає за змістом до чотирьох записів із обмеженої вибірки (до 24). Це не векторний індекс і не гарантія знаходження всіх давніх перефразованих записів. Немає нової моделі, мережевого пошуку, автоматичного виконання історичних команд або запису скриншотів у пам’ять. Вибрані записи передаються планувальнику або відповіді як історичні дані.
+
+
 Незалежна версія [Freefall](https://github.com/walidboulanouar/freefall) із бічною панеллю українською та російською. Голосовий або текстовий ввід, відповіді тільки текстом. Папка original закріплює вихідний проєкт. До збірки входять його модулі голосової активності, команд, координат і керування Windows. Функції клієнтів macOS та інших постачальників моделей доступні в оригіналі окремо.
 
 ## Запуск
 
-1. У [Releases](https://github.com/verziqp-ops/jarvise/releases) збережи Freefall.exe на E:. Якщо береш ZIP із [Actions](https://github.com/verziqp-ops/jarvise/actions/workflows/desktop.yml), розпакуй на E: перед запуском. При відкритті з архіву Провідник може копіювати EXE в системний Temp.
+1. Відкрий останню успішну [збірку Windows](https://github.com/verziqp-ops/jarvise/actions/workflows/desktop.yml?query=branch%3Afeature%2Fjarvis-live-screen), завантаж **Freefall-Windows-x64** у розділі Artifacts і розпакуй ZIP на E: перед запуском. При відкритті з архіву Провідник може копіювати EXE в системний Temp.
 2. Запусти Freefall.exe на Windows 10/11 x64. Збірка не підписана. Потрібен доступний локальний диск E: з правом запису. Програма розпаковується в E:\Freefall і зберігає там моделі, кеш, робочі файли та налаштування. Іншого шляху немає. Windows, антивірус і браузер можуть самостійно створювати системні файли на C:.
-3. У налаштуваннях вибери українську або російську для розпізнавання й відповідей та мікрофон. Whisper Small Q5 уже в комплекті. Для вільних запитань, пошуку кнопки й пояснення екрана завантаж Qwen3-VL 2B Q8 з Hugging Face у меню (2,28 ГБ разом із проєктором). Залиш орієнтовно 4 ГБ вільними. Без ключа API. Обчислення на CPU можуть бути повільними. Модель вивантажується після трьох хвилин без запитів.
+3. У налаштуваннях вибери українську або російську для розпізнавання й відповідей та мікрофон. Whisper Small Q5 уже в комплекті. Для вільних запитань, пошуку кнопки й пояснення екрана завантаж Qwen3-VL 2B Q8 з Hugging Face у меню (2,28 ГБ разом із проєктором). Залиш орієнтовно 4 ГБ вільними. Без ключа API. Обчислення на CPU можуть бути повільними. Модель вивантажується після 90 секунд простою.
 4. F8 вмикає або вимикає прослуховування. Поки ввімкнено, кожна фраза після паузи може стати командою, навіть із сусіднього динаміка. Esc зупиняє прослуховування й скасовує запит. Коли мікрофон вимкнений, можна вводити команди вручну.
+
+## Голос і проєкти в тестовій гілці
+
+- F8 під час роботи відкриває мікрофон у LIVE. Скажи «додай ще …» або «замість цього …». Для активного плану доступні «пауза» та «продовжуй» у тому самому вікні. Після паузи агент заново оцінює екран. Esc скасовує і паузу.
+- Остаточна фраза зазвичай надходить без Enter. Можна ввімкнути редагування. З проміжного тексту допускається тільки зупинка. Якщо втрачено аудіо, повтори команду. Для української спочатку вимкни автовизначення й обери українську.
+- У словнику налаштувань додай окремі рядки на кшталт «спотіфай = Spotify». Локальний планувальник також отримує до трьох схожих назв ярликів меню «Пуск». Він не запускає ярлики напряму.
+- У проєктах зберігай версії ідей, шукай текст та експортуй TXT і Markdown у E:\Freefall\Exports. Збережені версії залишаються на диску після закриття.
+- [Вимірювання й обмеження тестів](training/RESULTS.md)
+
+## GPU-прискорення
+
+- Auto (типово): офіційний llama.cpp b12948 Vulkan, автоматичний підбір кількості шарів Qwen у VRAM. Якщо GPU не виявлено або модель не запускається, використовується окремий CPU-пакет. NVIDIA / AMD / Intel за наявності сумісного Vulkan-драйвера. CPU-only можна вибрати в налаштуваннях.
+- Whisper CUDA: необов'язковий офіційний whisper.cpp v1.7.6 CUDA 12.4 пакет (443 МБ). Встановлюється кнопкою після згоди, із перевіркою SHA256, на E:\Freefall\Engines. Працює з сумісною NVIDIA; AMD/Intel поки використовують CPU для голосу. Невдалий CUDA-запуск повертає Whisper на CPU. Моделі не дублюються.
+- Статус показує обраний рушій, а не виміряну швидкість чи фактичну частку GPU-обчислень. Реальну продуктивність і драйвер треба перевірити на ПК; CI без GPU перевіряє вибір і CPU fallback.
 
 ## Приклади
 
@@ -26,6 +45,53 @@
 
 Звичайні дії розбираються локально. Запити поза цими правилами надходять локальній моделі для текстової відповіді. Вона може помилятися і не має прямого доступу до командної оболонки. Вебпошук передає сам запит вибраному сайту.
 
+## Увесь екран, LIVE і повтор (експериментально)
+
+- У списку цілей «Увесь екран (основний монітор)» використовує системний курсор. Вибір окремого вікна перемикає на другий курсор. Список містить видимі і згорнуті вікна; згорнуті треба розгорнути перед фоновим захопленням, а захищені/ігрові вікна можуть бути несумісні. Немає переходу з фонового введення на системну мишу при помилці.
+- LIVE дозволяє увімкнути F8 під час завдання. Whisper працює окремо від Qwen; після закінчення фрази «стоп» скасовує виконання, а «замість цього …» замінює попередню команду, коли попередній виконавець зупинився. Це локальне розпізнавання завершених фраз, не хмарний потоковий Gemini Live. Esc зупиняє негайно після обробки клавіші; вимкнення мікрофона в LIVE залишає завдання активним.
+- «Повторювати до зупинки» в режимі Асистент: назви видиму кнопку (наприклад «натискай кнопку x2») або прокрутку, перевір стрілку і підтвердь один раз. Повтор надсилає одну дію за секунду, зупиняється за Esc/«стоп», при зміні цілі або її зображення; на час розпізнавання голосу не надсилає повторів. Не використовуй для покупок, видалень, переказів, обходу захисту чи порушення правил гри. Складні завдання та інші дії не повторюються. У фоновому режимі не всі ігри приймають кліки.
+- Наявний покроковий режим, ліміт звичайного Agent, перевірка результату і режими оригінального Freefall не скасовані. Оригінальний Drive для Windows залишається недоступним.
+
+### Поведінка курсора та оригінальний рушій
+
+- У режимі окремого вікна стрілка залишається видимою під час планування. Esc або зміна цілі ховають її. Оригінальний клієнт надсилає координати попереднього перегляду до перевірки безпеки; показ стрілки не означає виконання кліку.
+- «Знайди фото банана» у режимі всього екрана відкриває Google Images без Qwen. У вибраному вікні складні завдання й вебпошук використовують оригінальний Windows Background (потокові команди, UI Automation, приватне захоплення) після підтвердження. Невідомі накази для всього екрана використовують обмежений локальний покроковий режим, не заблокований upstream Drive.
+- Остання діагностична помилка зберігається в E:\Freefall\last-action-error.txt. Для несумісних вікон немає автоматичного переходу на системний курсор.
+- Це не повна копія macOS-клієнта: оригінальний Windows preview не підтримує Drive, а локальний LIVE не є хмарним realtime Live.
+
+### Локальний планувальник Freefall
+
+Складні локальні завдання використовують оригінальні Brain, prompt, build_context, OpenAI-compatible provider (loopback Qwen), parser, SafetyGate і верифікацію завершення. Планувальник обирає по одній команді на актуальний кадр, максимум 16 ітерацій і 12 підтверджених дій; повторні та застарілі цілі обробляє recovery. Доступні лівий/подвійний клік, вертикальна прокрутка, inspect (збільшений фрагмент на наступному кроці), wait, say, done; type — тільки в перевірене активне звичайне Edit/RichEdit поле обраного вікна з показом повного тексту перед підтвердженням. Парольні та read-only поля відхиляються. Немає автоматичного запуску оболонки, глобальних клавіш, drag чи розширення області. Нативні Guide/Dry run/Background залишаються окремими режимами. Не є повною копією всіх можливостей macOS; реальна точність залежить від локальної моделі. Швидкий decider, довгострокова пам'ять і кілька незалежних курсорів — наступні етапи.
+
+### Автоматичне перепланування
+
+- Локальний покроковий Agent зберігає оригінальний Freefall Brain, SafetyGate і перевірку завершення. При зміні цілі до введення (пікселі, розмір, дочірнє вікно) отримує новий кадр і може запропонувати нову дію, яка потребує нового підтвердження.
+- Повтор тієї ж дії на незміненому екрані блокується, модель отримує feedback. Невалідну відповідь можна перепланувати обмежено; завершення без видимого доказу не вважається успіхом. Максимум 2 відновлення після stale target, 8 надісланих дій та 10 сумарних ітерацій Brain.
+- Esc, відмова користувача чи Safety Gate, помилка захоплення або невизначена помилка під час надсилання вводу не перезапускаються. Немає розширення дозволеної області. Native Background зберігає власний upstream механізм recovery.
+- GPU та зміни моделей не входять у цей етап.
+
+### Пам'ять контексту (локально)
+
+Пам'ять типово ввімкнена, але її автоматична історія існує тільки в RAM до закриття програми: до 24 коротких записів, окремо для кожного прив'язаного вікна або основного екрана. Запис відрізняє підтверджений результат від лише надісланого вводу чи невідомого результату. Не записує скриншоти, аудіо та автоматичні спостереження; не записує прямі команди введення тексту. Фільтр очевидних секретів не гарантує виявлення всіх приватних даних.
+
+У налаштуваннях можна вимкнути пам'ять, переглянути та змінити до 12 власних коротких нотаток або очистити все. Лише явно відредаговані нотатки зберігаються у звичайному JSON на E:\Freefall\memory-notes.json, не зашифровані; не додавай секрети. Вимкнення очищує RAM, але не видаляє файл нотаток (окрема кнопка очищення). Контекст обмежений 1800 символами на запит, надходить лише локальним Qwen-відповідям і локальному покроковому планувальнику як історичні дані, не як дозвіл на дії. Не передається в Gemini, нативні режими чи інші програми. «Попереднє завдання» показує останню локальну задачу в поточній області, не повторює її. Автоматичного відновлення після перезапуску немає.
+
+### Локальний слухач і планувальник
+
+LIVE тримає окремий голосовий шлях. Слухач обробляє «статус», «що робиш?», «стоп», підтвердження та короткі привітання без запуску Qwen. Під час роботи інші фрази не скасовують і не запускають паралельне завдання. Явна команда «зміни завдання: ...» скасовує старе та передає нове після завершення старого потоку. Довільна розмова поки не є окремою мовною моделлю; це локальний диспетчер. Паралельні курсори ще не реалізовані.
+
+Оптимізація: один процес Whisper за раз, часткове розпізнавання від 2 секунд голосу не частіше ніж раз на 3 секунди; один повний кадр і мініатюра 160 px для порівняння; адаптивне захоплення від 0,5 до 2 секунд; Qwen-спостереження не частіше разу на 10 секунд. Qwen вивантажується після 90 секунд простою, але не під час завдання або підтвердження. Нові процеси моделі чекають завершення попереднього. Ці зміни зменшують дублювання, проте обсяг RAM/VRAM і швидкість на фізичному ПК ще потрібно виміряти.
+
+### Local LIVE + безперервне спостереження
+
+- LIVE · локальний голос: Whisper перевіряє часткові фрази приблизно від 2 секунд голосу, показує текст під час мовлення. «Стоп» може зупинити дію вже за частковим результатом. Інші команди виконуються лише після фінального розпізнавання; часткова фраза не може дозволити клік чи іншу зміну.
+- LIVE · аналіз екрана (локально): окремий добровільний перемикач; захоплення приблизно двічі на секунду, один останній кадр та мала мініатюра для порівняння, без запису на диск. Змінені кадри аналізує локальна Qwen, не частіше одного запуску за 10 секунд та лише коли основне завдання не працює. Під час дії нові кадри збираються, а планувальник зберігає власну перевірку. Esc/зміна вікна вимикає спостереження. Немає API, платного сервісу або автоматичного переходу з вікна на весь екран.
+- Часткове розпізнавання — повторний запуск локального Whisper, а не нативна full-duplex модель; затримка залежить від CPU. GPU використовується за наявності підтримуваного рушія. Режими можна увімкнути разом.
+
+### Realtime Live (експериментальний онлайн-режим)
+
+Окрема кнопка Realtime Live використовує оригінальні LiveAgent, Gemini Interactions (gemini-live-duplex-1), upstream UIA, FrameRing та Safety Gate. Голос передається PCM без очікування завершення фрази. Потрібен налаштований GEMINI_API_KEY/GOOGLE_API_KEY, доступ до моделі, інтернет і згода на передавання голосу та зображень Google; API може бути платним. Не зберігає ключ у налаштуваннях. Локальний режим не змінений. Поки що лише приватне захоплення вибраного процесу (можливі всі його вікна), без Drive; відповіді текстові, Esc/F8/Stop припиняють сеанс; обмеження сеансу 300 секунд. Не вважати production-ready до реального тесту API.
+
 ## Режими оригінального клієнта
 
 Над полем команди є перемикач. «Асистент» запускає швидкі команди та покроковий Brain з адаптером Qwen. Три інші пункти запускають окремий оригінальний клієнт Windows та Hub на час запиту. Модель локальна, протокол оригінальний. Натисни Esc для зупинки.
@@ -37,3 +103,224 @@
 ## Збірка
 
 Windows x64, Python 3.12, Rust stable MSVC і Go. Виконати git submodule update --init, скопіювати вміст original/src/freefall до freefall із заміною файлів. Встановити requirements.txt, виконати python -m unittest -v test_desktop test_session та python build.py. Готовий файл у dist/Freefall.exe. Дивись NOTICE.md і freefall/LICENSE.
+
+
+### Голос, курсор та запуск
+
+- Основний курсор — системна миша і основний екран. Додатковий — незалежна стрілка, можна обрати весь основний екран або конкретне вікно. На всьому екрані кліки/прокрутка потребують підтвердження і надсилаються у видиме вікно під стрілкою; без SendInput. Введення тексту і повтор — лише в конкретному вікні. Native Background / Gemini вимагають конкретного вікна.
+- Вбудований Whisper Small не потребує окремого завантаження. Якщо пакет містить whisper-server.exe, він прогрівається під час увімкнення мікрофона (127.0.0.1, випадковий порт і секретний префікс маршруту, без ffmpeg), закривається з мікрофоном; CLI залишається резервом. Це не справжнє потокове розпізнавання; локальна модель не дорівнює точності ChatGPT. Відомі помилки коротких команд виправляються обмеженим словником.
+- Qwen потрібна для складних задач і зору. Whisper Turbo і NVIDIA CUDA необов'язкові. На головному екрані видно стан LIVE, область і час останнього розпізнавання. Онлайн Gemini потребує окремого ключа й може коштувати гроші.
+
+Кнопка локального LIVE також вмикає мікрофон; статус показує, чи він фактично активний. Простий голосовий запит на відкриття браузера не потребує Qwen. Питання з явним питальним словом можна ставити голосом, але локальна модель повинна бути встановлена.
+
+
+### Natural language + Windows UI Automation
+
+Звичайні фрази («чуєш тіп открой гугл», «найди мені там фотку банана», «зроби звук трохи тихіше») обробляються швидким локальним нормалізатором. Незнайомі формулювання класифікує вже встановлена Qwen: запитання, завдання або уточнення. Класифікатор не виконує команди; для неоднозначного завдання користувач спочатку підтверджує намір, потім діють чинні покрокові підтвердження. Модель не отримує нових прав.
+
+Для пошуку елементів використовуються Windows UI Automation: лише вибране вікно або поточне foreground-вікно на основному екрані, обмежений read-only обхід, видимі назви керувальних елементів та їх геометрія, без читання значень полів і паролів. При єдиному збігу кнопка позначається без Qwen; при неоднозначності або недоступності дерева — аналіз скриншота. Планувальник отримує стислий список видимих елементів як недовірені дані. Ніяких UIA Invoke/SetValue без підтвердження. Ігри та деякі програми можуть не надавати дерева. Локальна модель не гарантує точності або швидкості Skydive.
+
+
+### Оновлення, Gemini та відновлення LIVE
+
+Jarvis перевіряє опубліковані Windows-релізи GitHub після запуску і за кнопкою в налаштуваннях. Порівнює тільки теги freefall-windows-X.Y.Z з Freefall.exe і SHA256.txt, не встановлює оновлення самостійно. Поточна версія коду 0.2.2; публікація відбудеться тільки після успішної збірки main. Непідписаний EXE залишається preview; завантаження лише вручну з релізу.
+
+Ключ Gemini вводиться в налаштуваннях у прихованому полі. За вибором користувача — лише RAM або DPAPI поточного користувача Windows (E:\Freefall\gemini-key.dpapi). Ключ не потрібен для локального режиму; онлайн вимагає згоди, може коштувати гроші. Видалення збереженого ключа не видаляє зовнішні змінні середовища.
+
+LIVE Screen очікує Qwen, якщо модель не встановлено; при тимчасовому збої захоплення повторює через 3 секунди в тій самій області, при помилці аналізу — через 15 секунд. Статус пояснює збій. VAD завершує фразу після 300 мс тиші; спекулятивні часткові декодування обмежені прогрітим CUDA і довшими фразами, щоб не блокувати фінальне розпізнавання. Класифікатор наміру та опис екрана мають коротші ліміти відповіді. Фактичні затримки треба виміряти на ПК.
+
+
+### Голос і текстове керування
+
+Поле текстової команди тепер завжди видно під прокручуваною областю. Enter або стрілка надсилають запит без увімкненого мікрофона. Під час активної задачі можна написати «стоп», «статус» або «зміни завдання: …»; звичайна нова команда не знищує чернетку і не скасовує задачу.
+
+Сирий розпізнаний текст видно в рядку «Почув». Типово увімкнено перевірку голосу: команда заповнює поле, користувач виправляє її і натискає Enter. Точні стоп, статус і підтвердження працюють без додаткового надсилання. Вимкнення перевірки повертає пряме голосове керування. Пауза VAD 550 мс зберігає слова після коротких пауз; Whisper beam size 3 замість 1, короткий нейтральний контекст, без нового завантаження моделі. Це компроміс на користь точності, можливе невелике збільшення часу декодування. Реальну точність на мікрофоні користувача не виміряно.
+
+
+### Візуальний ШІ (типово ON)
+
+У режимі «ШІ керує курсором» фрази відкриття, пошуку та інші дії є цілями для Freefall Brain, а не виконанням вбудованого launch(). Модель обирає видимі кнопки, кліки і прокрутку, отримує свіжий кадр після кожного кроку; може пропонувати перетягування у межах того самого видимого вікна або поверхні робочого столу з основним курсором. Кожна дія вимагає підтвердження, перед перетягуванням перевіряються дві точки, шлях та належність вікну. Esc припиняє рух, кнопка миші звільняється у finally; якщо дія вже почалась, її результат може бути частковим. Не можна використовувати drag для видалення, між вікнами чи між папками. Віртуальний курсор не переходить на фізичний. Введення тексту доступне лише у перевіреному звичайному Win32 Edit, тому браузерні та інші нестандартні поля можуть бути недоступні. Швидкі команди залишені як явний альтернативний режим. Підтвердження і перевірка результату збережені.
+
+Опційна Qwen3-VL-4B-Instruct Q4_K_M + Q8_0 projector (2 951 255 968 bytes, офіційна Qwen/Hugging Face revision bdc46888d3da9c4578c765ca9eb9f5a385a64e6c) вибирається у налаштуваннях, завантаження лише після натискання кнопки; перевірка SHA256. 2B залишається типовою, один сервер моделі працює одночасно. Реальне покращення точності й швидкість 4B ще треба заміряти. Складні багатокрокові задачі не гарантовані.
+
+
+Доповнення: основний курсор може вводити текст у перевірений UI Automation адресний рядок підтримуваного браузера, а потім окремим підтвердженим Enter перейти за адресою або виконати пошук. Перевіряється фокус та ідентичність поля, попередня дія введення в цій самій задачі. Довільні клавіші, невеб-схеми та поля веб-сторінок не дозволені. На конкретних браузерах ще потрібні ручні тести.
+
+Якщо модель повертає неприпустимий рядок Freefall, наступні спроби використовують компактний JSON-протокол із тією самою локальною моделлю, свіжим кадром та перевіркою дії. JSON не дозволяє нових операцій чи обхід підтверджень. Розмовне «зверни вікна всі» передається як ціль планувальнику. Реальна успішність на фізичному ПК ще не підтверджена.
+
+Візуальний режим: розмовне «зверни вікна всі» розпізнається як намір, а не готова послідовність. Для глобальних операцій з усіма вікнами потрібен основний курсор; автоматичного перемикання немає. Якщо класифікатор не зрозумів іншу фразу, кнопка «Планувати на екрані» дозволяє явно передати оригінальний текст планувальнику без нового формулювання. Звичайні покрокові підтвердження зберігаються.
+
+### Єдиний модельний режим
+
+У «ШІ керує курсором» (типовий режим, без Repeat або окремих native-режимів) голосова фраза/введений текст надходять без нормалізації до Freefall Brain. Немає попередньої перевірки за словником дієслів або окремого intent-запиту. Локальна Qwen отримує поточний кадр, обмежену історію й контекст доступної області, обирає одну структуровану дію або відповідь/уточнення; відповідь `say` завершує хід без вводу. Старий парсер збережено для явно вибраного швидкого режиму та повтору. Точні стоп, підтвердження, статус та явна заміна задачі залишаються службовими командами. Перевірка координат, обмеження області, покрокове погодження та перевірка завершення збережені. Автоматичні тести з підставною моделлю перевіряють маршрутизацію незнайомих фраз, а не якість реального Qwen.
+
+### Уточнення візуальної цілі
+
+У єдиному модельному режимі Qwen називає ціль для кліку/подвійного кліку. Якщо Windows UIA має єдиний точний збіг назви, береться його центр; інакше — приблизна точка моделі. Далі та сама модель аналізує незменшену ділянку до 512×384 і повертає уточнену точку або відмову; при відмові планувальник повторює спробу з кадром до 1536 px, без автоматичного кліку. Назва цілі відображається перед погодженням. UIA в межах всього основного екрана додатково читає видимі елементи панелі завдань, не розширюючи область вибраного вікна. Позиція віртуальної стрілки враховує фізичні межі монітора та логічну геометрію Qt. Це додатковий запит до тієї ж моделі, а не гарантія точності; модель може помилятися, користувач підтверджує дію. Реальні Windows DPI/іконки і швидкість ще потребують вимірювання.
+
+### Пошук Windows як пріоритет для запуску програм
+
+У візуальному режимі модель віддає перевагу видимому пошуку Windows для відкриття встановлених програм: клік, перевірене поле пошуку, введення назви за поточним завданням, вибір видимого результату. Не використовує прямий запуск або системні команди. У вже відкритій програмі працює з її інтерфейсом. Поле Search дозволене для основного курсора тільки за перевіреної приналежності до системного SearchHost/SearchApp/StartMenuExperienceHost у Windows SystemApps, фокуса та UIA-ідентичності. Enter не запускає результат пошуку. Панель під час очікування погодження не має забирати фокус через WM_MOUSEACTIVATE. Окреме вікно та додатковий курсор не отримують нових прав; для введення системного пошуку вибери основний курсор. Ручні тести на конкретній версії Windows та локалізації ще потрібні.
+
+
+### Затримка візуального агента
+
+Компактний prompt для візуального кроку, валідатор одиночної JSON-дії приймає також обмежену форму x/y та reason і fenced JSON. Якщо назва й координати моделі збігаються з єдиним видимим керувальним елементом Windows UIA, не виконуємо зайвий другий запит для zoom. Якщо збіг не підтверджено — zoom залишається. Покрокове підтвердження та перевірка свіжого кадру не змінені. У головному вікні є час планування останнього кроку та кількість запитів моделі (без часу очікування підтвердження). Захоплення кадрів LIVE може тривати, але фоновий опис не стартує під час відкритого мікрофона або редагування команди, щоб не займати єдиний слот Qwen. Явне уточнення на кшталт «ні, замість цього ...» дозволяє замінити завдання без зміни області вводу. Це оптимізація локального покрокового агента, не справжній full-duplex multimodal Skydive; затримка залежить від апаратного забезпечення.
+
+
+### LIVE session core (experimental)
+
+The local session prewarms the selected Qwen when LIVE is explicitly enabled. The existing opt-in screen feed can supply a recent frame to the planning turn (at most 180 ms old); before input the existing fresh capture and scope checks still apply. An explicit amendment ("додай ще ...") updates the current goal, invalidates the pending step and replans; no automatic expansion of capture or input scope. If the worker is waiting for step approval, reuse the resident model rather than reload it. Otherwise stop the active request and wait for its thread before starting the replacement. The local engine uses schema-constrained JSON where supported, with strict client validation and a JSON-object compatibility fallback on HTTP 400. The model is still a single local inference slot, not Skydive's proprietary real-time model. No change to approval requirements. Training/evaluation preparation is separate from runtime; no model weights were trained by this commit.
+
+Training preparation: see `training/README.md`. Synthetic GUI fixture generator, read-only local benchmark and speech WER scorer are included. No LoRA or Whisper weights have been trained, and no training automatically runs during installation or use.
+
+### Independent window input
+
+Second cursor + a selected visible window supports reviewed same-control drag, direct Edit/RichEdit text and multiline text in multiline controls. Clicking an approved edit establishes a window-local keyboard target. No global keyboard shortcuts, foreground fallback, clipboard or system mouse injection. Protected/minimized windows, modern custom controls, browser pages and games may not accept these messages. Windows-wide virtual scope retains its old limitations. Per-action approval and fresh-frame checks remain. Tests cover standard Win32 controls, not all apps.
+
+Additional selected-window actions: approved right clicks and arrow/Home/End/Backspace limited to the verified ordinary edit. Context menus outside the selected window are not automatically added to scope. No arbitrary key sequences. Real third-party compatibility still needs testing.
+
+Standard Win32 Edit selection uses local EM_CHARFROMPOS/EM_SETSEL and EM_REPLACESEL rather than sending a focus-stealing WM_LBUTTONDOWN. RichEdit keeps its current caret; double-click selection in an editor is not implemented. Other applications may still activate themselves in response to a posted mouse message; no claim of universal foreground isolation.
+
+Ordinary Edit drag now uses scoped native text selection without mouse-down; hidden, obstructed and protected fields are rejected. RichEdit coordinate drag is unsupported rather than falling back to a focus-changing gesture. The Windows fixture verifies that standard Edit selection preserves text, foreground window and physical pointer.
+
+### Чернетки й обмежений автоматичний режим
+
+Модель може створити локальну чернетку ідеї/промпта до 3000 символів без GUI-вводу. Перегляд, копіювання та явне збереження в E:\Freefall\ideas.json (до 20 записів); не надсилає текст у ChatGPT автоматично. Для повторного редагування передається обмежений контекст останньої чернетки в тій самій області. Збережені ідеї відкриваються з налаштувань. Опційний сеансовий режим «Авто» пропускає повторне підтвердження лише для перевіреного Windows Search (введення звичайного запиту) і звичайного багаторядкового Edit вибраного класичного системного Блокнота (клік/введення). Інші дії зберігають погодження; перевірка цілі та Esc залишаються. Сучасний Блокнот може вимагати іншу підтримку. Whisper CLI отримує явний вихідний префікс, відсутність файла не викликає FileNotFoundError; для GPU повторюється CPU, порожній результат обробляється як нерозпізнана фраза. Реальні тести мікрофона та GUI ще необхідні.
+
+### Сесія диктування ідей
+
+Скажи «короче, запам’ятовуй, додай жовті монети». Наступна фраза «забудь останнє, краще додай сині кристали» замінює останню ідею. Локальна Qwen розбирає уточнення. Записи зберігаються в E:\Freefall\idea-session.json. Esc завершує запис.
+
+«Запиши мої ідеї в Блокнот» відкриває новий файл у E:\Freefall\Exports. Для перенесення залиш одне видиме вікно Блокнота з потрібним текстом, до 6000 символів.
+
+Скажи «відкрий ChatGPT». Відкриється Microsoft Edge з окремим профілем у E:\Freefall\ChatBrowser. Першого разу увійди у свій акаунт. Вибери чат мишею або скажи «вибери чат Назва» для видимого заголовка. Скажи «встав з Блокнота», потім «перепиши в промпт». Переглянь текст у полі повідомлення. Команда «відправляй» натискає кнопку надсилання для цієї чернетки в цьому чаті. Інтерфейс ChatGPT може змінюватися.
+
+Під час ігрового завдання планувальник може один раз запитати Google про публічну механіку гри. Для доступних ігрових вікі він читає фрагмент статті. Після пошуку повторно знімає екран. Доступність пошуку залежить від Edge, мережі й Google.
+
+### Автоматична передача голосу та діагностика планувальника
+
+Після завершення розпізнавання голосова фраза за замовчуванням передається до асистента без Enter. Нова настройка voice_review_v2 початково OFF (старе значення мігрує на автоматичний режим); користувач може ввімкнути ручний перегляд у налаштуваннях. Це не скасовує погодження зовнішніх або небезпечних дій. Планувальник зберігає коди причин невдалих спроб без запису сирого тексту моделі чи зображень: відсутня назва цілі, непідтверджений об’єкт, повтор або недопустима/недоступна дія. Другий курсор на всьому екрані не підтримує текстове введення; область не перемикається автоматично.
+
+### Evidence and measured preview budget
+
+Partial speech decoding now requires a measured fast resident engine (no extra process or CLI fallback for a speculative preview). The first completed utterance establishes the budget; slow devices skip speculative previews rather than delay final recognition. This is still periodic Whisper decoding, not true streaming ASR. Each posted task action now records local visual change near the target or on the screen; only a successful classic editor readback is marked text-verified. The model receives these observations as evidence, not proof of task completion. Esc and cancellation are checked again at the input boundary, without removing approval or scope checks. See training/voice_benchmark.py for opt-in live WAV comparison on the actual PC.
+
+### Звичайні дії без повторного погодження
+
+Сеансовий авторежим тепер за замовчуванням увімкнений, перемикач зберігається в налаштуваннях. Без повторного погодження дозволяються перевірена кнопка Search справжньої панелі Windows (точний збіг UIA і процесу Explorer), звичайне введення в системний пошук та обмежені дії в багаторядковому полі класичного системного Блокнота як у вибраному вікні, так і основним курсором. Ідентичність цілі, фокус, свіжий кадр та Esc перевіряються, невідомі дії потребують ручного погодження. Не автоматизує запуск довільних програм, надсилання, видалення, зміни системи чи повторний цикл. Це розширення політики безпечних дій, не словник завдань. Реальні UIA та нова збірка потребують перевірки.
+
+### Windows Start/Search localization
+
+Added the Ukrainian caption «Пошук програм, налаштувань та документів» and related exact search field names. Active foreground UIA controls now take priority over taskbar controls, with verified named search fields included in the bounded hint. The automatic routine policy includes the verified system Start button and verified foreground shell search field; arbitrary application launch and external submissions remain reviewed. A type proposal without supported focus is rejected before input and returned to the model with specific recovery feedback. Windows 11 shell behavior on the user's machine is still unverified.
+
+The on-demand screen label denotes a mode, not ongoing inference. During a task the planning timing line shows the current phase (UIA, focus, Qwen, zoom, proposal, verification) with elapsed seconds. Verified focus is inspected once for each planning frame rather than on each retry, and checked again immediately before typing. This saves redundant reads but does not establish real-world latency.
+
+Experimental local vision adapters (OmniParser / DeskForge): see [training/VISION.md](training/VISION.md). Optional, disabled by default; no new bundled weights, no automatic download or cloud calls. Candidates still pass existing grounding checks and input authorization.
+
+Vision Fusion combines existing UIA, optional OmniParser OCR/icon detection, optional DeskForge and Qwen crop checks into sequential fallback. See [training/VISION.md](training/VISION.md) for setup limits. Symbol-only control labels are preserved. Bounded recovery attempts now explicitly request alternative visible paths and avoid duplicate rejected crops. No separate model weights have been bundled.
+
+### Адаптивна онлайн-довідка та візуальна пам’ять
+
+- Публічна онлайн-довідка вмикається окремо. Локальна Qwen спершу намагається відповісти або діяти за актуальним екраном. Лише за потреби клієнт шукає через Google, з резервним Bing, і читає публічні довідки з дозволених доменів. Запити обмежені словами поточного запиту користувача та загальними пошуковими словами; не передаються скриншоти або записи пам’яті. Максимум три різні запити на задачу, пауза між мережевими пошуками 20 с, кеш у RAM до 64 результатів на 6 годин (невдачі на 5 хв). Кеш не зберігається після перезапуску. Профіль окремого браузера створюється в тимчасовій папці під Memory/WebScratch.
+- Візуальна просторова пам’ять доповнює UI Automation: зберігає хеші цілі, екрану та області, нормалізовану позицію і співвідношення сторін, але не зображення чи назви елементів. Лише після підтвердженого завершення завдання в основному режимі й дозволеної історії; приватні вікна мають підказки лише в межах активного сеансу. Будь-яка збережена позиція є лише кандидатом для повторної перевірки Qwen на актуальному кадрі, не командою. За зміни інтерфейсу працюють звичайні візуальні резервні механізми. Це не гарантія розпізнавання всіх ігор або всіх іконок.
+
+### Project Memory
+
+Окремий робочий простір створюється або відкривається явною командою чи через налаштування на основному екрані. Ідеї та чернетки автоматично зберігаються у `Memory/projects.sqlite`, вибір проєкту відновлюється після перезапуску. До 32 просторів; за дозволеної історії — до 100 завдань на проєкт за 30 днів. Пошук спогадів обмежений активним проєктом, загальні програмні вподобання залишаються спільними. Старі ручні знімки та експорт доступні в загальному просторі. Очищення загальної пам’яті прибирає історію завдань, але не видаляє явно збережені проєктні документи; видалення проєкту доступне окремо. Пам’ять помилок і візуальних позицій наразі не накопичується для проєктного контексту, щоб не змішувати простори.
+
+### Dreaming
+
+Optional local idle maintenance runs after 60 seconds of continuous idle, at most once every 10 minutes, only with context memory and task history enabled. It applies existing retention limits to task, project task, experience and spatial databases. Exact repeated task requests are compressed in the model context with separate counts for each outcome; original history is unchanged except for existing retention limits. No extra model, network request, or changes to saved ideas, drafts or preferences. It cancels between database operations when activity resumes.
+
+### Smart Forgetting
+
+Historical task summaries use relevance plus decaying recency. Old unrelated entries are omitted from normal query context, but remain recoverable in the journal and semantic candidate pool within the existing retention limits. Recent references and relevant old entries retain priority. Individual project task records can be deleted without removing other projects, ideas, or drafts. No automatic rewriting of user decisions or arbitrary early deletion of task outcomes.
+
+### Real-Time Intelligence · phase 1
+
+Independent UI Automation and focused-field reads run concurrently. A verified text readback skips redundant visual polling; other actions use bounded adaptive observation (80/200/440/720 ms deadlines) without repeatedly encoding screenshots. The next FullPlanner turn captures fresh evidence. Public reference lookup advances through a read-only turn before a fresh proposal rather than changing the dispatch frame in place. Three reference requests per task remain the cap. All input approvals and fresh target checks remain in force. Timings are design targets, not measured end-to-end performance.
+
+### World Model · phase 1
+
+Each planner owns a small volatile world snapshot: current scope window identity and executable basename (when accessible), frame revision, coarse screen-change fraction, current UI Automation evidence, focus category, appeared/disappeared/moved controls, and last observed input outcome. Previous controls never become current targets; missing UIA evidence is unknown. Window changes during capture or planning discard input proposals and trigger a fresh read-only turn. No full-screen history, document titles, process paths, disk persistence or additional model. The selected scope and existing input gates remain unchanged. This is a bounded GUI state model, not general understanding of every open window or a game engine.
+
+### System-wide World Model
+
+Optional local system overview samples the OS-visible process inventory, executable basenames, available per-process CPU/RSS, system CPU/RAM, visible top-level/minimized window counts and foreground process every five seconds. All collected rows are inspectable in Settings; the local planner receives a bounded, query-ranked sample only in primary desktop scope. No process memory, command lines, documents, credentials, hidden screenshots, disk history, process termination or scope changes. Missing metrics are unknown, snapshots older than 15 seconds are omitted, and disabling clears the in-memory snapshot. CPU per process is normalized to total logical CPU capacity. Protected processes can expose incomplete metadata. No GPU telemetry yet.
+
+### Full-Duplex Live · phase 1
+
+An active local task can receive ordinary conversational questions through the semantic router's display-only `live_answer` result. It uses a bounded snapshot of goal, phase and observations; no extra model or action executor. Follow-up utterances queue up to six with task/scope identity and are discarded on a context change. Explicit stop/pause/amend/replace controls remain interruptible without waiting for inference. Routine clicks and repeats are interlocked during speech, transcription and interpretation; an interrupted automatic approval becomes manual. Local Qwen is still single-slot, so simultaneous speech capture and planning are supported but concurrent model inference is not guaranteed. Live answers cannot inspect a new screenshot or prove completion from the historical planning snapshot.
+
+### Predictive Planner · phase 1
+
+An input proposal may carry one optional semantic lookahead (next likely target and an expected observation) in the same Qwen response, with no future coordinates or executable commands. The hint is used at most once, only after the previous input was posted, the new frame and scope are consistent, and current UIA/focus or visible screen-change evidence matches. Failed steps, window changes, duplicate targets and changed goals discard it. All future actions still require a new planner response and the normal validation/approval path. This is conditional lookahead, not parallel speculative inference or measured end-to-end acceleration.
+
+### Adaptive Vision · phase 1
+
+A local 320×180 RGB comparison yields up to six coarse changed regions in full-screen normalized coordinates. Widespread changes or a new window invalidate local region hints. The unified visual planner uses adaptive full-frame detail (768 for stable sparse UIA layouts, 1024 normal, 1280 for crowded controls, 1536 on retries, capped by source size). Current-frame encoded alternatives are cached only until the next frame. Fresh UIA, native-resolution target crops and approval/verification gates remain unchanged. This is attention guidance and adaptive resolution, not a cropped-only model or guaranteed speedup; actual inference latency still requires hardware benchmarks.
+
+### Universal Computer Control · phase 1
+
+Primary desktop tasks can now search for named files and photos through the focused Windows File Explorer search box. The client verifies the actual Explorer executable, visible focused UIA edit identity and bounds; accepts literal file queries rather than shell syntax; and permits Enter only after approved typing into that same verified search field. Other input revokes the navigation grant. Search results still require fresh visual selection and approval. The new focus role is shared by world state and predictive hints. This is a GUI search route, not a background filesystem crawl, arbitrary application launcher, game input bypass or general web-form automation. Real Windows Explorer UI testing remains necessary.
+
+### Self-Healing Engine · phase 1
+
+The planner maintains a bounded per-task recovery ledger keyed by observed scene, focus and controls. Failed proposals are hashed and rejected after two attempts on the same evidence; changed observations reset the ledger. Repeated read-only waits on an unchanged scene are capped, while posted inputs without visible changes are treated as uncertain, not failed. Failure-specific guidance helps the model choose a different visible route. A transient read-only visual inference error can be retried once; there is no automatic replay of an already posted input. Existing approval, cancellation, scope and verification gates are unchanged. New failure categories feed opt-in experience memory. This is bounded recovery, not guaranteed task completion or arbitrary software repair.
+
+### Rust Core · phase 1
+
+A dependency-free Rust cdylib implements the RGB frame-change tile counter used by Adaptive Vision. Python loads only the adjacent packaged DLL with an ABI version check, fixed buffer lengths and bounded results; the existing Pillow implementation remains the fallback. Native unit tests and Python/native parity tests run in Windows CI, and the DLL is included in the existing E-drive installation payload. No extra process, model, network, disk history, or change to the input approval path. This migrates one compute kernel, not the full capture or action engine. End-to-end speed and memory improvements must still be measured.
+
+### Rust Core · phase 2
+
+ABI v2 adds allocation-free RGB channel absolute-difference sums. Recovery's existing similarity check uses the native mean when available, preserving Pillow's inclusive thresholds and falling back for unsupported modes, invalid dimensions or unavailable libraries. This accelerates the comparison primitive shared by observed input changes and repeat detection; it does not change target validation, input permissions or recovery limits. Rust and Python parity tests cover thresholds, changed regions, geometry and fallback. No hardware speedup is claimed until benchmarked.
+
+### Whole-screen virtual cursor parity
+
+The virtual desktop shares the desktop's existing opt-in task history, learned guidance and system overview. Specific-window task history remains isolated. The virtual cursor now supports explicitly selected visible native Edit/RichEdit controls, including bounded text and edit keys, and approved right-clicks without moving the physical pointer. A changed or obscured editor invalidates its anchor. Legacy launch/search/text commands in this mode go through the visual planner rather than direct global dispatch. Some modern browser/system-search fields and whole-screen drag are still unsupported; choose a specific window or the main cursor when necessary. Semantic classification accepts an exact echo of the current utterance in non-payload task/question kinds, discarding it; it does not accept a substituted instruction. Real application compatibility requires interactive Windows tests.
+
+### Virtual desktop navigation and drag
+
+After an approved virtual click in a window, a currently focused, visible browser address bar, Windows Search or Explorer search field may accept approved literal input using a verified UI Automation ValuePattern. The original field identity and value readback are checked; passwords and arbitrary page form fields are excluded. Browser/Explorer Enter is separately approved and addressed only to the currently verified window's keyboard target, with no global-key fallback. Windows Search results are selected visually. Whole-screen virtual drag is constrained to one visible native child throughout the path. Unsupported providers, changed focus and obstructed paths stop safely. These paths require real interactive Windows compatibility testing; a virtual cursor cannot guarantee that every application accepts background input or never changes its own focus.
+
+### Intent recovery and live observation priority
+
+A command submitted during background screen narration waits for the current read-only request to finish and is dispatched in the same scope. New narration does not start ahead of that command. The contextual semantic router can fall back to a short intent-only model request for ordinary action/question utterances; a previously supported single explicit application-open request can fall back to reviewed visual planning if both classifiers fail. No fallback executes a legacy launch directly, approves input, changes scope or overrides active-task/idea-recording/paused/negative requests. Unresolved commands are retained in the input box. Model truncation and cancellation are checked explicitly. Regression tests simulate malformed classifier output for Calculator and Google and command arrival during live narration; real Qwen and Windows interaction still require live testing.
+
+### Intent action/answer conflict
+
+A positively recognized single explicit open request is routed to reviewed visual planning even when the model classifies it as an informational answer, screen reading or pointing. Original text and current input scope are preserved; no shortcut is executed directly. Other positively recognized imperative goals receive a compact second opinion when classified as an answer, and unresolved conflicts retain the user text instead of displaying a tutorial. Genuine questions and active-task/recording/paused contexts retain their separate behavior. Regression tests exercise the reported Calculator/Google action-as-answer failure and negative cases; interactive Windows completion is not established by these tests.
+
+### Routine automation for the virtual cursor
+
+The existing default-on routine mode now applies to verified whole-screen virtual Windows Search clicks, literal search terms matching an explicit supported ordinary app goal, positively identified app-typed results from the real Windows Search host, and supported classic Notepad controls. Unknown results or unsupported UIA providers remain manual; no automatic web submission, deletion, arbitrary drag, system change or repeat approval. Existing stale-target, cancellation, speech interlock and scope checks remain active. This is a targeted reduction in prompts, not unrestricted autonomous input. Interactive Windows compatibility still needs testing.
+
+### Automation level slider
+
+The routine automation master switch has a persisted 0–2 level: manual, routine, or maximum verified navigation (default for new setting). At maximum, a verified focused browser address field can receive the exact known public destination of an explicit open goal, and Explorer can receive the exact literal requested file query. Virtual navigation Enter additionally requires the existing verified text and same-field grant; primary-cursor Enter still requires review. Unknown targets, risky operations, repeats, external form submissions and arbitrary drag remain subject to review at every level. The selected level is rechecked before automatic input, along with existing cancellation and stale-target checks. No unrestricted mode is introduced.
+
+### Verified Windows taskbar buttons
+
+Start and Search auto-approval no longer depends on the model's exact caption or a narrow center tolerance. The real Explorer taskbar identity and the visible UI Automation button at the selected point must support InvokePattern. The same predicate is checked before invoking the button instead of posting virtual mouse messages. A shell button is invoked at most once per task; uncertain invocation results never trigger another click. Other controls retain existing verification and approval rules. Actual Windows provider compatibility remains to be tested interactively.
+
+### Single automation control and ordinary app launch
+
+The level slider is now the sole automation setting. A previously saved slider level takes precedence over the obsolete master toggle; legacy settings without a level migrate the old toggle. At nonzero levels, explicit recognized standard local app-open goals can use the existing fixed Windows launch capability on the whole desktop (either cursor), with no mouse movement, arbitrary executable paths or model-generated command line. The UI reports the launch request as sent, not verified. Specific-window scope, manual mode, repeat mode and alternate engines do not use this shortcut. Other input remains checked against the existing bounded policy; risky or unknown actions still require review. Duplicate input and the action cap remain enforced and are separately reported. Windows interactive verification remains necessary.
+
+### Prompt-free ordinary navigation
+
+Explicit open goals for fixed public Google, YouTube and Spotify destinations can use the existing Windows launch capability at nonzero automation levels on either whole-desktop cursor. Explicit literal file searches use the existing Windows search URI without opening results. Unspecified file-open goals ask for the intended files rather than wandering into Windows Search. No arbitrary URL, path, file execution, mouse movement, external submission or risky-action bypass is introduced. Real Windows behavior still requires testing.
+
+### F9 approval hotkey
+
+F9 confirms only the current pending step through the existing validation path, without activating the Freefall window or clicking its approval button. A fresh key press is required; holding F9 does not approve later steps. Esc takes priority, and confirmation is disabled while a separate authorization dialog or realtime audio mode is active. F8 remains the microphone shortcut. F9 is polled like F8, not reserved exclusively, so the foreground application may also receive it. Interactive Windows focus behavior still needs testing.
+
+### File clarification continuity
+
+An unresolved ordinary desktop file-open request retains its original goal and scope for up to five minutes. A short type/name/any reply continues that goal through the existing visual planner, from either typed or recognized spoken input, rather than becoming a separate request. Stop, scope changes, recording, expiry and a new unrelated request invalidate the continuation. No new file-opening primitive or automatic approval is added. Voice review remains an optional user setting; semantic progress and unresolved intent are also shown in the main reply. Tests cover short clarifications and scope/expiry. Interactive Windows completion and microphone recognition still need verification.
+
+### Volume requests and deferred approval
+
+Complete relative volume commands in ordinary whole-desktop automation use Windows media keys directly, without visual inference or pointer movement; the amount is approximate and actual endpoint value is not verified. F9 during a temporary speech/intent interlock retains approval for the same pending proposal only, then re-enters ordinary stale-target and cancellation checks. Automatic routine proposals re-evaluate the existing policy after a temporary interlock instead of asking again solely because voice processing was active. New proposals, expiry and cancellation clear deferred approval. Risky and unknown actions still require review. Real Windows audio and focus behavior require interactive testing.
