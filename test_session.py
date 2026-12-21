@@ -785,6 +785,7 @@ class TestIdeaSession(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import Mock
         ui=SimpleNamespace(idea_recording=True,ideas=Ideas(None),idea_prompt='old',
+            bot=SimpleNamespace(ready=lambda:False),busy=False,agent=None,
             idea_labels=Mock(),listener_note=Mock(),t=lambda uk,ru:uk,command=Mock())
         self.assertTrue(Freefall.handle_ideas(ui,'відкрити браузер у новому вікні'))
         self.assertEqual(ui.ideas.rows,['відкрити браузер у новому вікні'])
