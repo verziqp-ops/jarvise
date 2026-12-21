@@ -705,7 +705,7 @@ class Freefall(Panel):
         if on:
             self.authorizing=True
             try:
-                ok=QMessageBox.question(self,'Jarvis',self.t('Зберігати текст завдань, статус та коди помилок на E: до 30 днів? Без аудіо, знімків екрана, відповідей і приватних вікон. База без додаткового шифрування. Не диктуй секрети.','Хранить текст задач, статус и коды ошибок на E: до 30 дней? Без аудио, снимков экрана, ответов и частных окон. База без дополнительного шифрования. Не диктуй секреты.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+                ok=QMessageBox.question(self,'Jarvis',self.t('Зберігати текст завдань, статус, коди помилок та хеші перевірених елементів інтерфейсу на E: до 30 днів? Без аудіо, знімків екрана, відповідей і приватних вікон. База без додаткового шифрування. Не диктуй секрети.','Хранить текст задач, статус, коды ошибок и хеши проверенных элементов интерфейса на E: до 30 дней? Без аудио, снимков экрана, ответов и частных окон. База без дополнительного шифрования. Не диктуй секреты.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
             finally:self.authorizing=False
             if not ok:
                 self.memory_history.blockSignals(True)
@@ -2047,7 +2047,7 @@ class Freefall(Panel):
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
                 memory=self.memory.prompt(self.scope(),query=text,selected=getattr(self,'retrieved_memory',())),draft_context=self.local_draft if self.draft_scope==self.scope() else '',ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
-                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture),vision_assist=self.vision_assist.currentData(),experience=self.memory.experience_for(self.scope(),text)).start()
+                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture),vision_assist=self.vision_assist.currentData(),experience=self.memory.experience_for(self.scope(),text),spatial=self.memory.spatial_for(self.scope(),text)).start()
             return
         self.shot=None
         if kind=='intent':
@@ -2126,6 +2126,7 @@ class Freefall(Panel):
             return
         failure_codes=list(getattr(self.agent,'failure_codes',[]))
         learning_events=list(getattr(self.agent,'learning_events',[]))
+        spatial_observations=list(getattr(self.agent,'spatial_observations',[]))
         learning_goal=getattr(self.agent,'task',self.active_task)
         had_actions=bool(getattr(self.agent,'history',[]))
         self.agent=None
@@ -2137,6 +2138,7 @@ class Freefall(Panel):
             'Screen completion verified' if verified else 'Completion not verified', 'verified' if verified else 'unverified')
         if kind!='error' and result.status!='asked':
             self.memory.learn(self.memory_scope,learning_goal,learning_events,verified=verified and had_actions)
+            self.memory.learn_spatial(self.memory_scope,learning_goal,spatial_observations,verified=verified and had_actions)
         if kind=='error':self.fault(result)
         elif result.status=='asked':
             summary=str(result.summary)[:400]

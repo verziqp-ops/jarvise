@@ -14,6 +14,7 @@ from freefall.act.executor import ExecResult
 from freefall.decide.base import Answer
 from freefall.types import Message
 from session import Agent
+from spatial_memory import prioritize,observed_control
 from window_input import text_ok, EDIT_KEYS, edit_key_line
 from drafts import draft_text
 from grounding import named_target, label_name, unique_center, grid_point, to_grid, crop_box, checked_crop, response_object, corroborated_center
@@ -127,11 +128,12 @@ class FullPlanner(Agent):
     max_turns=32
     engine_class=FreshFrameBrain
 
-    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None,window_input=False,draft_context='',vision_assist='off',experience=()):
+    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None,window_input=False,draft_context='',vision_assist='off',experience=(),spatial=()):
         super().__init__(model,task,language,bound,capture)
         self.focus=focus
         self.memory=memory[:1800]
         self.experience=tuple(experience)[:4]
+        self.spatial=tuple(spatial)[:12]
         self.game_guide=None
         self.draft_context=draft_context[:3000]
         self.ui_read=ui_read
@@ -189,11 +191,14 @@ class FullPlanner(Agent):
         hint=''
         rows=[]
         self.target_label=''
+        self.spatial_candidate=None
         self.set_phase('uia')
         if self.ui_read and not self.cancel.is_set():
             from uia_read import context_hint
             rows=await asyncio.to_thread(self.ui_read,self.original.size,self.cancel)
-            if rows:hint=context_hint(rows,self.original.size)
+            if rows:
+                rows=prioritize(rows,(*self.spatial,*self.spatial_observations))
+                hint=context_hint(rows,self.original.size)
         focus_hint=''
         if self.focus and not self.cancel.is_set():
             self.set_phase('focus')
@@ -334,7 +339,10 @@ class FullPlanner(Agent):
                     line=f'{cmd.verb} {x} {y}'+(' right' if cmd.verb=='click' and cmd.args.get('button')=='right' else '')
                     cmd=parse_line(line,width=1001,height=1001)
                     self.target_label=label
-                else:self.target_label=''
+                    self.spatial_candidate=observed_control(rows,label,corrected)
+                else:
+                    self.target_label=''
+                    self.spatial_candidate=None
                 if cmd.verb in ('click','double','scroll'):
                     a=cmd.args
                     op=('right' if cmd.verb=='click' and a.get('button')=='right' else cmd.verb) if cmd.verb!='scroll' else ('down' if a['dy']>0 else 'up')

@@ -294,3 +294,57 @@ class TestExperienceMemory(unittest.TestCase):
             m.learn(('desktop',),'Task',['target_not_verified'],True)
             m.delete_task(m.past_tasks()[0][0])
             self.assertEqual(m.experience_for(('desktop',),'Task'),[])
+
+
+class TestSpatialMemory(unittest.TestCase):
+    def test_only_verified_observations_persist_and_scope_isolated(self):
+        from context_memory import ContextMemory
+        from spatial_memory import identity
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as td:
+            path=Path(td)/'notes.json'
+            m=ContextMemory(path,history=True)
+            row=dict(name='Notepad',type='ControlType.ListItem',point=(20,30))
+            key=identity(row)
+            m.learn_spatial(('desktop',),'Open Notepad',[key],False)
+            self.assertEqual(m.spatial_for(('desktop',),'Open Notepad'),[])
+            m.learn_spatial(('window',1),'Open Notepad',[key],True)
+            self.assertEqual(m.spatial_for(('desktop',),'Open Notepad'),[])
+            m.learn_spatial(('desktop',),'Open Notepad',[key],True)
+            m=ContextMemory(path,history=True)
+            self.assertEqual(m.spatial_for(('desktop',),' OPEN  NOTEPAD '),[key])
+            self.assertEqual(m.spatial_for(('window',1),'Open Notepad'),[])
+            self.assertEqual(m.spatial_for(('desktop',),'Open Calculator'),[])
+            m.set_history(False)
+            self.assertEqual(m.spatial_for(('desktop',),'Open Notepad'),[])
+            m.clear()
+            m.set_history(True)
+            self.assertEqual(m.spatial_for(('desktop',),'Open Notepad'),[])
+
+    def test_current_position_only_and_duplicate_labels(self):
+        from spatial_memory import identity,observed_control,prioritize
+        old=dict(name='Notepad',type='ControlType.ListItem',point=(20,30))
+        new=dict(old,point=(300,400))
+        other=dict(name='Calculator',type='ControlType.ListItem',point=(10,20))
+        key=identity(old)
+        self.assertEqual(observed_control([old],'Notepad',(20,30)),key)
+        self.assertIsNone(observed_control([new],'Notepad',(20,30)))
+        self.assertEqual(prioritize([other,new],[key]),[new,other])
+        self.assertEqual(prioritize([other],[key]),[other])
+        self.assertIsNone(observed_control([old,new],'Notepad',(20,30)))
+        self.assertEqual(prioritize([other,old,new],[key]),[other,old,new])
+
+    def test_deleted_task_clears_derived_spatial_memory(self):
+        from context_memory import ContextMemory
+        from spatial_memory import identity
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            key=identity(dict(name='Search',type='ControlType.Button'))
+            m.record(('desktop',),'task','Find app','Verified','verified')
+            m.learn_spatial(('desktop',),'Find app',[key],True)
+            self.assertEqual(m.spatial_for(('desktop',),'Find app'),[key])
+            m.delete_task(m.past_tasks()[0][0])
+            self.assertEqual(m.spatial_for(('desktop',),'Find app'),[])
