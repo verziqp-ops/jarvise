@@ -84,6 +84,16 @@ def parse(text):
         result.append(a)
     return result
 
+def volume_request(text):
+    """Recognize a complete relative volume request, not a tutorial or
+    compound instruction. No model output is used as a system key."""
+    if not isinstance(text,str) or '?' in text:return None
+    s=' '.join(normalize_voice(text).casefold().strip(' .,!?').split())
+    if not s:return None
+    a=simple(s)
+    if a and a[0]=='volume' and type(a[1]) is int and 0<abs(a[1])<=100:return a[1]
+    return None
+
 def simple(s):
     name=re.sub(r'^(?:відкрий|открой|запусти|open|launch|увімкни|включи) ','',s)
     if name!=s and (name in SITES or name in PROGRAMS):
@@ -185,6 +195,9 @@ class Desktop:
         import win32gui, win32process
         from freefall.act.windows import WindowsBackend, VK_NAMES
         VK_NAMES['playpause']=0xb3
+        VK_NAMES['volumeup']=0xaf
+        VK_NAMES['volumedown']=0xae
+        VK_NAMES['mute']=0xad
         self.os=WindowsBackend()
         self.win=win32gui
         self.pid=lambda hwnd:win32process.GetWindowThreadProcessId(hwnd)[1]

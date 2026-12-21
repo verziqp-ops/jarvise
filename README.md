@@ -320,3 +320,7 @@ F9 confirms only the current pending step through the existing validation path, 
 ### File clarification continuity
 
 An unresolved ordinary desktop file-open request retains its original goal and scope for up to five minutes. A short type/name/any reply continues that goal through the existing visual planner, from either typed or recognized spoken input, rather than becoming a separate request. Stop, scope changes, recording, expiry and a new unrelated request invalidate the continuation. No new file-opening primitive or automatic approval is added. Voice review remains an optional user setting; semantic progress and unresolved intent are also shown in the main reply. Tests cover short clarifications and scope/expiry. Interactive Windows completion and microphone recognition still need verification.
+
+### Volume requests and deferred approval
+
+Complete relative volume commands in ordinary whole-desktop automation use Windows media keys directly, without visual inference or pointer movement; the amount is approximate and actual endpoint value is not verified. F9 during a temporary speech/intent interlock retains approval for the same pending proposal only, then re-enters ordinary stale-target and cancellation checks. Automatic routine proposals re-evaluate the existing policy after a temporary interlock instead of asking again solely because voice processing was active. New proposals, expiry and cancellation clear deferred approval. Risky and unknown actions still require review. Real Windows audio and focus behavior require interactive testing.

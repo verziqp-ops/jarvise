@@ -58,6 +58,7 @@ class Freefall(Panel):
         self.next_goal=None
         self.cursor=Pointer()
         self.stream=self.bound=self.pending=None
+        self.deferred_approval=None
         self.pending_text=None
         self.browser_typed_target=None
         self.memory_scope=None
@@ -1307,6 +1308,7 @@ class Freefall(Panel):
         self.pages.currentWidget().verticalScrollBar().setValue(0)
 
     def clear_pending(self,hide_cursor=False):
+        self.deferred_approval=None
         self.pending=None
         self.pending_text=None
         self.approve.hide()
@@ -1618,6 +1620,7 @@ class Freefall(Panel):
             self.say(self.t('Черга звуку переповнена. Натисни F8 і повтори фразу.','Очередь звука переполнена. Нажми F8 и повтори фразу.'))
             return
         self.poll_agent()
+        Freefall.tick_deferred_approval(self)
         self.retired=[thread for thread in self.retired if thread.is_alive()]
         if self.dialogue_queue and not self.semantic_job and not self.voice_token and not self.voice_speaking and not self.retired:
             queued=self.dialogue_queue.take(self.scope(),self.agent,self.live_goal,self.repeat_action,self.cancel)
@@ -1730,6 +1733,11 @@ class Freefall(Panel):
         if resolved is None:
             if Freefall.continue_file_question(self,text,active):return
             kind,payload=route(text,active,bool(self.pending))
+            if not active and kind=='task' and not getattr(self,'idea_recording',False) and getattr(self,'risk_slider',None) is not None and self.risk_slider.value()>0:
+                delta=control.volume_request(text)
+                if delta is not None and self.scope() in (('desktop',),('virtual-desktop',)) and not self.repeat_mode.isChecked() and not self.engine.currentIndex():
+                    self.command(text,semantic='volume')
+                    return
             # Exact emergency stop and consent remain deterministic. An AI
             # classifier cannot grant consent or submit an external message.
             if kind=='stop':
@@ -2216,6 +2224,16 @@ class Freefall(Panel):
         self.query.show()
         self.tab(0)
         try:
+            if semantic=='volume':
+                delta=control.volume_request(text)
+                if delta is None or self.scope() not in (('desktop',),('virtual-desktop',)) or not self.risk_slider.value():raise ValueError('volume request changed')
+                import win32api
+                for _ in range((abs(delta)+1)//2):
+                    if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
+                    self.desktop.keys(('volumeup' if delta>0 else 'volumedown',))
+                self.memory.record(self.memory_scope,'action',text,'Volume keys sent; endpoint value not verified','sent')
+                self.say(self.t('Команду зміни гучності надіслано Windows.','Команда изменения громкости отправлена Windows.'))
+                return
             if semantic in ('answer','screen','point'):
                 self.think(text,semantic)
                 return
@@ -2590,6 +2608,7 @@ class Freefall(Panel):
             self.shot=None
             self.say(self.t('Позначив місце стрілкою.','Отметил место стрелкой.'))
             return
+        self.deferred_approval=None
         self.pending=(time.monotonic()+25,p,target,kind,op)
         action={'right':self.t('Правий клік','Правый клик'),'edit_key':self.t('Клавіша редагування','Клавиша редактирования'),'enter':self.t('Enter · перейти за адресою / пошук','Enter · перейти по адресу / поиск'),'drag':self.t('Перетягування','Перетаскивание'),'click':self.t('Клік','Клик'),'double':self.t('Подвійний клік','Двойной клик'),'type':self.t('Введення тексту','Ввод текста'),'down':self.t('Прокрутка вниз','Прокрутка вниз'),'up':self.t('Прокрутка вгору','Прокрутка вверх')}[op]
         if op in ('type','edit_key'):action+=': '+repr(self.pending_text)
@@ -2612,8 +2631,8 @@ class Freefall(Panel):
             def run():
                 if self.pending is not pending or self.agent is not agent or agent.cancel.is_set():return
                 if input_interlocked(self):
-                    self.approve.show()
-                    return  # Require fresh explicit approval after interruption.
+                    if time.monotonic()<pending[0]:QTimer.singleShot(180,run)
+                    return  # Recheck automatic policy on the same proposal.
                 if drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel,point=p,label=label,goal=self.active_task,navigation_target=self.browser_typed_target,level=self.risk_slider.value()):
                     self.confirm()
                 else:
@@ -2634,11 +2653,24 @@ class Freefall(Panel):
             except (TypeError,ValueError,OverflowError):pass
         return super().nativeEvent(event_type,message)
 
+    def tick_deferred_approval(self):
+        pending=getattr(self,'deferred_approval',None)
+        if pending is None:return
+        if self.pending is not pending or time.monotonic()>pending[0]:
+            self.deferred_approval=None
+            return
+        if self.authorizing or self.realtime_audio is not None or input_interlocked(self):return
+        self.deferred_approval=None
+        self.confirm()
+
     def confirm(self):
         if not self.pending:return
         if input_interlocked(self):
+            # Keep approval only for this exact proposal. A new goal, stale
+            # target, abort or expiry invalidates it.
+            self.deferred_approval=self.pending
             self.approve.show()
-            self.listener_note.setText(self.t('Спочатку завершую розуміння уточнення.','Сначала разбираю уточнение.'))
+            self.listener_note.setText(self.t('F9 прийнято. Виконаю після завершення обробки голосу або уточнення, якщо ціль не змінилася.','F9 принято. Выполню после обработки голоса или уточнения, если цель не изменилась.'))
             return
         deadline,p,target,kind,op=self.pending
         text=self.pending_text

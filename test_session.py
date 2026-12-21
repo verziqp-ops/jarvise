@@ -1091,3 +1091,46 @@ class TestFileClarification(unittest.TestCase):
             self.assertFalse(Freefall.continue_file_question(ui,'.txt',False))
             self.assertIsNone(ui.file_question)
             ui.command.assert_not_called()
+
+
+class TestVolumeAndDeferredApproval(unittest.TestCase):
+    def test_direct_relative_volume_only(self):
+        import control
+        for phrase,value in [('зменши звук на 10%',-10),('збільши гучність на 5%',5),('уменьши громкость на 10%',-10)]:
+            self.assertEqual(control.volume_request(phrase),value,phrase)
+        for phrase in ('як зменшити звук?','не зменши звук','зменши звук на 101%','зменши звук і відкрий Google'):
+            self.assertIsNone(control.volume_request(phrase),phrase)
+
+    def test_volume_dispatch_bypasses_visual_model(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(busy=False,observing=False,agent=None,pending=None,repeat_action=None,replacement=None,retired=[],
+            idea_recording=False,risk_slider=Mock(),scope=lambda:('virtual-desktop',),repeat_mode=Mock(),engine=Mock(),command=Mock())
+        ui.risk_slider.value.return_value=2
+        ui.repeat_mode.isChecked.return_value=False
+        ui.engine.currentIndex.return_value=0
+        Freefall.dispatch_live(ui,'зменши звук на 10%')
+        ui.command.assert_called_once_with('зменши звук на 10%',semantic='volume')
+
+    def test_deferred_confirmation_is_bound_to_pending_step(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import time
+        p=(time.monotonic()+25,(1,2),(3,4),'task','click')
+        ui=SimpleNamespace(pending=p,voice_speaking=True,approve=Mock(),listener_note=Mock(),
+            t=lambda uk,ru:uk,authorizing=False,realtime_audio=None,confirm=Mock())
+        Freefall.confirm(ui)
+        self.assertIs(ui.deferred_approval,p)
+        Freefall.tick_deferred_approval(ui)
+        ui.confirm.assert_not_called()
+        ui.voice_speaking=False
+        Freefall.tick_deferred_approval(ui)
+        ui.confirm.assert_called_once_with()
+        self.assertIsNone(ui.deferred_approval)
+        ui.confirm.reset_mock()
+        ui.deferred_approval=p
+        ui.pending=(time.monotonic()+25,(2,2),(3,4),'task','click')
+        Freefall.tick_deferred_approval(ui)
+        ui.confirm.assert_not_called()
