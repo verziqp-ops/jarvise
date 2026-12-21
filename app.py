@@ -2316,7 +2316,7 @@ class Freefall(Panel):
             from world_model import scoped_window_reader
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,(background.Bound,background.ScreenCursor)) else (self.desktop.focused_edit if not self.secondary else None),
-                memory=self.memory.prompt(Freefall.memory_context_scope(self),query=text,selected=getattr(self,'retrieved_memory',())),draft_context=self.local_draft if self.draft_scope==self.scope() and (not self.project_id or self.scope()==('desktop',)) else '',ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,(background.Bound,background.ScreenCursor)),
+                memory=self.memory.prompt(Freefall.memory_context_scope(self),query=text,selected=getattr(self,'retrieved_memory',())),draft_context=self.local_draft if self.draft_scope==self.scope() and (not self.project_id or self.scope()==('desktop',)) else '',ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,(background.Bound,background.ScreenCursor)),can_enter=not self.secondary or isinstance(self.bound,background.ScreenCursor),window_input=isinstance(self.bound,(background.Bound,background.ScreenCursor)),
                 unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture),vision_assist=self.vision_assist.currentData(),experience=self.memory.experience_for(Freefall.memory_context_scope(self),text),spatial=self.memory.spatial_for(Freefall.memory_context_scope(self),text),online_knowledge=self.knowledge_toggle.isChecked(),visual_spatial=self.memory.visual_for(Freefall.memory_context_scope(self),text),visual_memory=self.memory.enabled,window_read=scoped_window_reader(self.bound,self.desktop),system_hint=self.system_monitor.hint if self.scope() in (('desktop',),('virtual-desktop',)) and self.system_toggle.isChecked() else None).start()
             return
         self.shot=None
@@ -2451,7 +2451,7 @@ class Freefall(Panel):
             op,p,self.shot=result[:3]
             if op in ('type','drag','edit_key'):
                 if kind!='task' or len(result)!=4:raise ValueError('unsupported extra step')
-                if op=='drag' and self.secondary and not isinstance(self.bound,background.Bound):raise ValueError('choose a specific window for drag')
+                if op=='drag' and self.secondary and not isinstance(self.bound,(background.Bound,background.ScreenCursor)):raise ValueError('choose a visible window for drag')
                 if op=='edit_key' and self.secondary and not isinstance(self.bound,(background.Bound,background.ScreenCursor)):raise ValueError('choose a supported editor')
                 self.pending_text=result[3]
         else:
@@ -2464,9 +2464,10 @@ class Freefall(Panel):
         if op=='drag':self.verify(self.pending_text)
         self.native_pointer=False
         if self.bound:
-            if op in ('type','edit_key'):
+            if op in ('type','edit_key','enter'):
                 target,focus_pos=self.bound.focused_edit()
                 if p!=focus_pos:raise StaleTarget('focused field moved')
+                if op=='enter' and (not isinstance(self.bound,background.ScreenCursor) or target[0] not in ('browser','explorer_search') or target!=self.browser_typed_target):raise ValueError('virtual navigation field must be typed in this task')
                 point=self.bound.shift(p)
             elif op=='drag':
                 point=self.bound.shift(p)
@@ -2545,7 +2546,7 @@ class Freefall(Panel):
             try:
                 self.verify(p)
                 if self.bound:
-                    if op in ('type','edit_key'):
+                    if op in ('type','edit_key','enter'):
                         if self.bound.focused_edit()!=(target,p):raise StaleTarget('focused field changed')
                     elif op=='drag':
                         self.verify(text)
@@ -2576,13 +2577,17 @@ class Freefall(Panel):
             if op=='type':
                 if not self.agent or not text_ok(text,isinstance(self.bound,(background.Bound,background.ScreenCursor))):
                     raise ValueError('unsupported typing')
-                if self.bound:text_verified=self.bound.typing(text,self.agent.cancel,expected=target) is True
+                if self.bound:
+                    text_verified=self.bound.typing(text,self.agent.cancel,expected=target) is True
+                    self.browser_typed_target=target if isinstance(self.bound,background.ScreenCursor) and text_verified and target[0] in ('browser','explorer_search') else None
                 else:
                     text_verified=self.desktop.typing(text,self.agent.cancel,expected=target) is True
                     self.browser_typed_target=target if target[0] in ('browser','explorer_search') else None
             elif op=='enter':
-                if self.secondary or not self.agent or target!=self.browser_typed_target or target[0] not in ('browser','explorer_search'):raise ValueError('unsupported enter')
-                self.desktop.submit_address(target,self.agent.cancel)
+                if not self.agent or target!=self.browser_typed_target or target[0] not in ('browser','explorer_search'):raise ValueError('unsupported enter')
+                if isinstance(self.bound,background.ScreenCursor):self.bound.submit_address(target,self.agent.cancel)
+                elif not self.secondary:self.desktop.submit_address(target,self.agent.cancel)
+                else:raise ValueError('unsupported enter')
                 self.browser_typed_target=None
             elif op=='edit_key':
                 if not isinstance(self.bound,(background.Bound,background.ScreenCursor)) or not self.agent:raise ValueError('unsupported edit key')
@@ -2592,7 +2597,7 @@ class Freefall(Panel):
                 self.bound.mouse('right',1,target)
             elif op=='drag':
                 if not self.agent:raise ValueError('unsupported drag')
-                if isinstance(self.bound,background.Bound):self.bound.drag(p,text,target,self.agent.cancel)
+                if isinstance(self.bound,(background.Bound,background.ScreenCursor)):self.bound.drag(p,text,target,self.agent.cancel)
                 elif not self.secondary:self.desktop.drag(p,text,target,self.agent.cancel)
                 else:raise ValueError('choose a specific window')
             else:

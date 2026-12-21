@@ -501,3 +501,44 @@ class TestVirtualDesktopEditor(unittest.TestCase):
         self.assertIsNone(cursor.editor)
         self.assertEqual([c.args[1] for c in d.win.PostMessage.call_args_list],[0x204,0x205])
         d.move.assert_not_called()
+
+
+class TestVirtualNavigation(unittest.TestCase):
+    def test_modern_input_requires_approved_window_and_verified_value(self):
+        from unittest.mock import Mock,patch
+        from background import ScreenCursor
+        from threading import Event
+        d=Mock()
+        d.size=(800,600)
+        d.os._user32.GetSystemMetrics.side_effect=lambda n:(800,600)[n]
+        target=('browser',100,456,789,(1,2))
+        d.focused_edit.return_value=(target,(200,40))
+        c=ScreenCursor(d)
+        with self.assertRaises(ValueError):c.focused_edit()
+        c.nav_root=(100,456)
+        with patch('uia_read.navigation_value',return_value=True) as write:
+            self.assertTrue(c.typing('example.com',Event(),target))
+            write.assert_called_once()
+            self.assertEqual(c.nav_value,(target,'example.com'))
+        with patch('uia_read.navigation_value',return_value=False):
+            with self.assertRaises(ValueError):c.typing('other.example',Event(),target)
+            self.assertIsNone(c.nav_value)
+        d.focused_edit.return_value=(('browser',101,456,789,(1,2)),(200,40))
+        with self.assertRaises(ValueError):c.focused_edit()
+        d.move.assert_not_called()
+        d.keys.assert_not_called()
+
+    def test_drag_requires_same_visible_child(self):
+        from unittest.mock import Mock
+        from background import ScreenCursor
+        d=Mock()
+        d.size=(800,600)
+        c=ScreenCursor(d)
+        b=Mock()
+        b.hwnd,b.pid,b.tid=100,456,789
+        b.drag_path.return_value=[(10,10),(20,20),(30,30)]
+        c.editor_at=Mock(return_value=b)
+        d.target.side_effect=lambda p:(999,456) if p==(20,20) else (123,456)
+        with self.assertRaises(ValueError):c.drag_target((10,10),(30,30))
+        b.drag_target.assert_not_called()
+        d.move.assert_not_called()

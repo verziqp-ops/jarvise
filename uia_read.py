@@ -237,3 +237,57 @@ def focused_address(hwnd,pid,size,names=ADDRESS_NAMES):
         if result.returncode or len(result.stdout)>4096:return None
         return address_info(json.loads(result.stdout.decode('utf-8-sig')),size,names)
     except (OSError,ValueError,subprocess.SubprocessError):return None
+
+
+# Separate approved mutation path for modern navigation/search fields. This
+# reuses the focused-element identity checks, never evaluates user text.
+def navigation_value(target,point,size,text,cancel,verify_only=False):
+    import base64
+    from control import valid_address_text,valid_search_text,valid_file_query
+    from context_memory import SENSITIVE
+    if os.name!='nt' or cancel.is_set() or not isinstance(target,tuple) or len(target)!=5:return False
+    role,hwnd,pid,tid,identity=target
+    validators={'browser':valid_address_text,'search':valid_search_text,'explorer_search':valid_file_query}
+    if role not in validators or not validators[role](text) or SENSITIVE.search(text):return False
+    if not isinstance(identity,tuple) or not 1<=len(identity)<=32 or any(type(i) is not int for i in identity):return False
+    if any(type(i) is not int or i<=0 for i in (hwnd,pid,tid)):return False
+    import win32gui,win32api,win32process
+    if win32gui.GetForegroundWindow()!=hwnd or win32process.GetWindowThreadProcessId(hwnd)!=(tid,pid):return False
+    if win32api.GetAsyncKeyState(27)&0x8000:return False
+    # Fixed script, numeric identifiers and base64 data only. The exact
+    # runtime identity and screen center are rechecked inside the worker.
+    script=FOCUSED_ADDRESS.split('$r=$p.BoundingRectangle')[0].replace('HANDLE',str(hwnd)).replace('PIDNUM',str(pid))
+    data=base64.b64encode(text.encode('utf-8')).decode('ascii')
+    ids=','.join(str(i) for i in identity)
+    x,y=point
+    if not all(type(i) is int and 0<=i<n for i,n in zip(point,size)) or len(point)!=2:return False
+    script+=r'''
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class JarvisNavCheck {
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);
+}
+"@
+if ([JarvisNavCheck]::GetForegroundWindow().ToInt64() -ne WINDOWID -or ([JarvisNavCheck]::GetAsyncKeyState(27) -band 0x8000)) {exit 1}
+if ((@($e.GetRuntimeId()) -join ',') -ne 'RUNTIMEIDS') {exit 1}
+$r=$e.Current.BoundingRectangle
+if ($r.IsEmpty -or [Math]::Abs(($r.Left+$r.Right)/2-CENTERX) -gt 1 -or [Math]::Abs(($r.Top+$r.Bottom)/2-CENTERY) -gt 1) {exit 1}
+if ($null -eq $v -or $v.Current.IsReadOnly -or -not $e.Current.HasKeyboardFocus -or $e.Current.IsPassword) {exit 1}
+$value=[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('VALUEDATA'))
+if ([JarvisNavCheck]::GetForegroundWindow().ToInt64() -ne WINDOWID -or ([JarvisNavCheck]::GetAsyncKeyState(27) -band 0x8000)) {exit 1}
+if (WRITEVALUE) {$v.SetValue($value)}
+if ($v.Current.Value -cne $value) {exit 1}
+[Console]::Write('verified')
+'''
+    for key,value in {'WINDOWID':str(hwnd),'RUNTIMEIDS':ids,'CENTERX':str(x),'CENTERY':str(y),'VALUEDATA':data,'WRITEVALUE':'$false' if verify_only else '$true'}.items():
+        script=script.replace(key,value)
+    encoded=base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+    exe=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'/'WindowsPowerShell'/'v1.0'/'powershell.exe'
+    if cancel.is_set():return False
+    try:
+        result=subprocess.run([str(exe),'-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',encoded],
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        return not cancel.is_set() and result.returncode==0 and result.stdout.strip()==b'verified'
+    except (OSError,ValueError,subprocess.SubprocessError):return False

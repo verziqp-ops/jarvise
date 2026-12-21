@@ -173,8 +173,9 @@ class Bound:
             raise ValueError('drag must remain on one client control')
         return child,self.process.GetWindowThreadProcessId(child),self.size()
 
-    def drag(self,start,end,expected,cancelled):
+    def drag(self,start,end,expected,cancelled,visible_guard=None):
         if cancelled.is_set() or self.drag_target(start,end)!=expected:raise ValueError('drag target changed')
+        if visible_guard and not all(visible_guard(p) for p in self.drag_path(start,end)):raise ValueError('drag obstructed')
         child,identity,size=expected
         self.edit_anchor=None
         def packet(p):
@@ -187,7 +188,7 @@ class Bound:
             # editor, since the control may focus itself in response.
             if cls!='edit':raise ValueError('RichEdit background drag not supported')
             a,b=self.edit_index(child,packet(start)),self.edit_index(child,packet(end))
-            if cancelled.is_set() or self.u.GetAsyncKeyState(27)&0x8000 or self.drag_target(start,end)!=expected:
+            if cancelled.is_set() or self.u.GetAsyncKeyState(27)&0x8000 or self.drag_target(start,end)!=expected or (visible_guard and not all(visible_guard(p) for p in self.drag_path(start,end))):
                 raise InterruptedError('edit selection changed or stopped')
             self.edit_message(child,0x00B1,min(a,b),max(a,b))
             self.edit_anchor=(child,identity)
@@ -199,7 +200,7 @@ class Bound:
         try:
             for p in self.drag_path(start,end)[1:]:
                 if cancelled.is_set() or self.u.GetAsyncKeyState(27)&0x8000:raise InterruptedError('drag stopped')
-                if self.size()!=size or self.child_at(p)!=child or self.process.GetWindowThreadProcessId(child)!=identity:
+                if self.size()!=size or self.child_at(p)!=child or self.process.GetWindowThreadProcessId(child)!=identity or (visible_guard and not visible_guard(p)):
                     raise ValueError('drag target changed')
                 last_packet=packet(p)
                 self.g.PostMessage(child,0x200,1,last_packet)
@@ -303,6 +304,8 @@ class ScreenCursor:
         self.g=desktop.win
         self.pos=tuple(n//2 for n in desktop.size)
         self.editor=None
+        self.nav_root=None
+        self.nav_value=None
 
     def size(self):return tuple(self.desktop.os._user32.GetSystemMetrics(i) for i in (0,1))
     def global_pos(self):return self.pos
@@ -340,8 +343,13 @@ class ScreenCursor:
                 if self.child()!=target:raise ValueError('target changed')
                 self.g.PostMessage(h,0x204 if kind=='right' else (0x203 if i else 0x201),2 if kind=='right' else 1,packed)
                 self.g.PostMessage(h,0x205 if kind=='right' else 0x202,0,packed)
+            if kind=='click' and n==1:
+                root=self.g.GetAncestor(h,2)
+                if type(root) is int and root:self.nav_root=(root,pid)
     def clear_edit(self):
         self.editor=None
+        self.nav_root=None
+        self.nav_value=None
 
     def editor_at(self,point,target):
         """Bind only the visible child that the virtual cursor approved."""
@@ -358,7 +366,13 @@ class ScreenCursor:
         return b
 
     def focused_edit(self):
-        if self.editor is None:raise ValueError('click a visible supported editor first')
+        if self.editor is None:
+            if self.nav_root is None:raise ValueError('click a visible supported editor first')
+            target,point=self.desktop.focused_edit()
+            if len(target)!=5 or target[0] not in ('browser','search','explorer_search') or tuple(target[1:3])!=self.nav_root:
+                raise ValueError('navigation field changed')
+            if not all(0<=v<n for v,n in zip(point,self.size())):raise ValueError('outside screen')
+            return target,point
         b=self.editor
         focus,local=b.focused_edit()
         point=b.g.ClientToScreen(b.hwnd,local)
@@ -369,9 +383,70 @@ class ScreenCursor:
         return (b.hwnd,b.pid,b.tid,focus),point
 
     def typing(self,text,cancelled,expected):
-        if cancelled.is_set() or self.focused_edit()[0]!=expected:raise ValueError('editor changed')
-        return self.editor.typing(text,cancelled,expected=expected[3])
+        if cancelled.is_set():raise InterruptedError('cancelled')
+        target,point=self.focused_edit()
+        if target!=expected:raise ValueError('editor changed')
+        self.nav_value=None
+        if self.editor is not None:return self.editor.typing(text,cancelled,expected=expected[3])
+        from uia_read import navigation_value
+        if not navigation_value(target,point,self.size(),text,cancelled):raise ValueError('navigation field does not support verified virtual text; no retry')
+        self.nav_value=(target,text)
+        return True
 
     def edit_key(self,key,cancelled,expected):
         if cancelled.is_set() or self.focused_edit()[0]!=expected:raise ValueError('editor changed')
+        if self.editor is None:raise ValueError('navigation field editing keys unavailable')
         return self.editor.edit_key(key,cancelled,expected[3])
+
+
+    def submit_address(self,expected,cancelled):
+        # No global keyboard events. Only the approved, currently focused
+        # navigation field with verified text from this task.
+        if expected[0] not in ('browser','explorer_search') or not self.nav_value or self.nav_value[0]!=expected:
+            raise ValueError('navigation not approved')
+        target,point=self.focused_edit()
+        if target!=expected or cancelled.is_set():raise ValueError('navigation changed')
+        from uia_read import navigation_value
+        text=self.nav_value[1]
+        self.nav_value=None
+        if not navigation_value(target,point,self.size(),text,cancelled,verify_only=True):
+            raise ValueError('navigation value changed')
+        _,root,pid,tid,_=expected
+        b=Bound((root,pid,tid))
+        info=GuiInfo()
+        info.size=ct.sizeof(info)
+        if not b.u.GetGUIThreadInfo(tid,ct.byref(info)) or not info.focus:raise ValueError('no keyboard target')
+        child=info.focus
+        b.check(child)
+        if self.focused_edit()[0]!=expected or self.g.GetForegroundWindow()!=root or cancelled.is_set() or b.u.GetAsyncKeyState(27)&0x8000:
+            raise ValueError('navigation focus changed')
+        # A provider may ignore these messages; never fall back to global
+        # keys, repeat a posted Enter, or claim that navigation succeeded.
+        self.g.PostMessage(child,0x100,13,1)
+        try:b.check(child)
+        finally:
+            if self.g.IsWindow(child) and b.process.GetWindowThreadProcessId(child)[1]==pid:
+                self.g.PostMessage(child,0x101,13,ct.c_long(0xc0000001).value)
+
+    def drag_target(self,start,end):
+        if start==end:raise ValueError('same drag point')
+        target=self.desktop.target(start)
+        b=self.editor_at(start,target)
+        local=lambda p:self.g.ScreenToClient(b.hwnd,p)
+        # Bind one visible native child for the entire path.
+        if any(self.desktop.target(p)!=target for p in b.drag_path(start,end)):
+            raise ValueError('drag crosses visible controls')
+        proof=b.drag_target(local(start),local(end))
+        return (b.hwnd,b.pid,b.tid,target,proof)
+
+    def drag(self,start,end,expected,cancelled):
+        if cancelled.is_set() or self.drag_target(start,end)!=expected:raise ValueError('drag target changed')
+        root,pid,tid,target,proof=expected
+        b=Bound((root,pid,tid))
+        local=lambda p:self.g.ScreenToClient(root,p)
+        def guard(p):
+            return self.desktop.target(b.g.ClientToScreen(root,p))==target
+        self.clear_edit()
+        b.drag(local(start),local(end),proof,cancelled,visible_guard=guard)
+        self.pos=end
+        if b.edit_anchor is not None:self.editor=b

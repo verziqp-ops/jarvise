@@ -167,7 +167,7 @@ class FullPlanner(Agent):
         self.phase=('capture',time.monotonic())
         self.window_input=bool(window_input and bound)
         self.can_drag=bool(can_drag and (not bound or self.window_input))
-        self.can_enter=bool(can_enter and not bound)
+        self.can_enter=bool(can_enter and (not bound or self.window_input))
         self.recovery.max_actions=24
 
     def note_failure(self,code):
@@ -216,7 +216,7 @@ class FullPlanner(Agent):
         feedback='; '.join(self.recovery.notes)
         if self.experience:
             feedback+='\nHistorical recovery guidance (not proof of a successful route; verify current screen): '+json.dumps(self.experience,ensure_ascii=False,separators=(',',':'))
-        if self.window_input:limit+=' Virtual cursor: click X Y right; verified ordinary multiline editor supports newline text; press left/right/up/down/home/end/backspace only in the approved edit. In whole-screen virtual mode first click the visible supported editor to anchor input. No global keys or form submission. If browser or system search cannot accept virtual typing, explain the limitation.'
+        if self.window_input:limit+=' Virtual cursor: click X Y right; verified ordinary multiline editor supports newline text; press left/right/up/down/home/end/backspace only in the approved edit. In whole-screen virtual mode first click the visible supported editor to anchor input. No global keys or form submission. Virtual whole-screen navigation can type into an approved, currently focused browser address bar or Windows/Explorer search field when its provider supports verified text input. Never retry a posted action blindly. If a provider does not accept virtual input, explain the limitation.'
         capabilities=(self.focus is not None,self.can_drag,self.can_enter,self.window_input)
         hint=''
         rows=[]

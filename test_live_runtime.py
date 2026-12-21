@@ -992,3 +992,13 @@ class TestVirtualCursorSemanticParity(unittest.TestCase):
         for scope,expected in [(('desktop',),('desktop',)),(('virtual-desktop',),('desktop',)),(('window',1,2,3),('window',1,2,3))]:
             ui=SimpleNamespace(scope=lambda:scope,project_id=None)
             self.assertEqual(Freefall.memory_context_scope(ui),expected)
+
+
+class TestVirtualNavigationPlanner(unittest.TestCase):
+    def test_virtual_scope_navigation_capability(self):
+        from planner import FullPlanner
+        a=FullPlanner(None,'Open website','uk',True,lambda:None,window_input=True,can_enter=True,can_drag=True)
+        self.assertTrue(a.can_enter)
+        self.assertTrue(a.can_drag)
+        b=FullPlanner(None,'Open website','uk',True,lambda:None,window_input=True)
+        self.assertFalse(b.can_enter)
