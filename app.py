@@ -2234,10 +2234,11 @@ class Freefall(Panel):
             self.live_goal=Goal(text,self.scope())
             capture=self.bound.image if self.secondary else ImageGrab.grab
             feed=self.screen_feed
+            from world_model import scoped_window_reader
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
                 memory=self.memory.prompt(Freefall.memory_context_scope(self),query=text,selected=getattr(self,'retrieved_memory',())),draft_context=self.local_draft if self.draft_scope==self.scope() and (not self.project_id or self.scope()==('desktop',)) else '',ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
-                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture),vision_assist=self.vision_assist.currentData(),experience=self.memory.experience_for(Freefall.memory_context_scope(self),text),spatial=self.memory.spatial_for(Freefall.memory_context_scope(self),text),online_knowledge=self.knowledge_toggle.isChecked(),visual_spatial=self.memory.visual_for(Freefall.memory_context_scope(self),text),visual_memory=self.memory.enabled).start()
+                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture),vision_assist=self.vision_assist.currentData(),experience=self.memory.experience_for(Freefall.memory_context_scope(self),text),spatial=self.memory.spatial_for(Freefall.memory_context_scope(self),text),online_knowledge=self.knowledge_toggle.isChecked(),visual_spatial=self.memory.visual_for(Freefall.memory_context_scope(self),text),visual_memory=self.memory.enabled,window_read=scoped_window_reader(self.bound,self.desktop)).start()
             return
         self.shot=None
         if kind=='intent':

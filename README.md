@@ -240,3 +240,7 @@ Historical task summaries use relevance plus decaying recency. Old unrelated ent
 ### Real-Time Intelligence · phase 1
 
 Independent UI Automation and focused-field reads run concurrently. A verified text readback skips redundant visual polling; other actions use bounded adaptive observation (80/200/440/720 ms deadlines) without repeatedly encoding screenshots. The next FullPlanner turn captures fresh evidence. Public reference lookup advances through a read-only turn before a fresh proposal rather than changing the dispatch frame in place. Three reference requests per task remain the cap. All input approvals and fresh target checks remain in force. Timings are design targets, not measured end-to-end performance.
+
+### World Model · phase 1
+
+Each planner owns a small volatile world snapshot: current scope window identity and executable basename (when accessible), frame revision, coarse screen-change fraction, current UI Automation evidence, focus category, appeared/disappeared/moved controls, and last observed input outcome. Previous controls never become current targets; missing UIA evidence is unknown. Window changes during capture or planning discard input proposals and trigger a fresh read-only turn. No full-screen history, document titles, process paths, disk persistence or additional model. The selected scope and existing input gates remain unchanged. This is a bounded GUI state model, not general understanding of every open window or a game engine.

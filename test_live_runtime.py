@@ -620,3 +620,51 @@ class TestRealtimeIntelligence(unittest.IsolatedAsyncioTestCase):
         cancel.set()
         with self.assertRaises(InterruptedError):
             await observe_result(lambda:self.fail('capture after cancel'),None,None,(0,0),cancel)
+
+
+class TestWorldModel(unittest.TestCase):
+    def test_frame_changes_and_scope_invalidation(self):
+        from PIL import Image
+        from world_model import WorldModel,WindowState
+        world=WorldModel()
+        a=WindowState((1,2),'notepad.exe')
+        b=WindowState((3,4),'explorer.exe')
+        white=Image.new('RGB',(100,100),'white')
+        black=Image.new('RGB',(100,100),'black')
+        r=world.frame(white,a,a)
+        self.assertTrue(world.observe(r,[dict(name='Open',type='ControlType.Button',point=(5,5))],'\nVerified focus: editor',a))
+        self.assertEqual(world.focus,'editor')
+        r2=world.frame(black,b,b)
+        self.assertTrue(world.window_changed)
+        self.assertEqual(world.controls,())
+        self.assertEqual(world.focus,'unknown')
+        self.assertFalse(world.observe(r,[],'',b))
+        self.assertFalse(world.observe(r2,[],'',a))
+        self.assertTrue(world.observe(r2,[],'',b))
+        self.assertEqual(world.change,'scene_changed')
+
+    def test_changes_are_bounded_and_read_only(self):
+        from PIL import Image
+        from world_model import WorldModel
+        im=Image.new('RGB',(100,100),'white')
+        w=WorldModel()
+        def row(name,x):return dict(name=name,type='ControlType.Button',point=(x,10))
+        w.observe(w.frame(im),[row('Open',10),row('Back',40)],'')
+        w.observe(w.frame(im),[row('Open',60),row('Next',40),row('password',30)],'')
+        self.assertEqual(w.moved,('Open',))
+        self.assertEqual(w.appeared,('Next',))
+        self.assertEqual(w.disappeared,('Back',))
+        self.assertNotIn('password',w.hint())
+        self.assertLessEqual(len(w.hint()),1100)
+        w.observe(w.frame(im),[],'')
+        self.assertEqual(w.disappeared,())
+
+    def test_unstable_frame_never_accepts_uia(self):
+        from PIL import Image
+        from world_model import WorldModel,WindowState
+        w=WorldModel()
+        a,b=WindowState((1,2),'a.exe'),WindowState((2,3),'b.exe')
+        rev=w.frame(Image.new('RGB',(30,30)),a,b)
+        self.assertFalse(w.observe(rev,[dict(name='Open',type='ControlType.Button',point=(1,1))],'',b))
+        self.assertFalse(w.frame_stable)
+        self.assertEqual(w.controls,())
