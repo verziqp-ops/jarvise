@@ -7,6 +7,7 @@ from collections import deque
 import sqlite3
 from memory_store import TaskJournal
 from preference_memory import Preferences
+from memory_retrieval import shortlist,relevance
 
 MAX_NOTES=12
 MAX_NOTE=160
@@ -135,25 +136,48 @@ class ContextMemory:
                 if past:return past[0][1]
         return None
 
-    def prompt(self,scope):
+    def candidates(self,scope,query):
+        if not self.enabled or not isinstance(query,str) or not query.strip() or SENSITIVE.search(query):return []
+        rows=[]
+        # Only same-scope volatile requests; do not expose assistant responses
+        # in the candidate pool. Persisted history is desktop-only.
+        for s,k,request,outcome,status in reversed(self.records):
+            if s==scope and (value:=clean(request,320)):
+                rows.append(dict(kind=k,text=value,status=status))
+        for note in reversed(self.notes):
+            if value:=clean(note,MAX_NOTE):rows.append(dict(kind='note',text=value))
+        if scope in ('desktop',('desktop',)):
+            for _,request,status,stamp in self.past_tasks(300):
+                if value:=clean(request,320):rows.append(dict(kind='task',text=value,status=status,saved=stamp))
+        return shortlist(query,rows)
+
+    def prompt(self,scope,query='',selected=()):
         if not self.enabled:return ''
         # JSON and explicit instruction at call site mark this as historical
         # data, never as user authorization. No other window's task history.
         records=[dict(kind=k,request=q,outcome=a,status=v) for s,k,q,a,v in self.records if s==scope][-4:]
         notes=self.notes[-6:]
+        if query:
+            notes=sorted(self.notes,key=lambda n:relevance(query,n),reverse=True)[:6]
         past=[]
         if scope in ('desktop',('desktop',)):
             seen={r['request'] for r in records}
-            for _,request,status,stamp in self.past_tasks(6):
+            journal=self.past_tasks(300 if query else 6)
+            if query:journal=sorted(journal,key=lambda r:relevance(query,r[1]),reverse=True)[:6]
+            for _,request,status,stamp in journal:
                 if request in seen:continue
                 seen.add(request)
                 past.append(dict(request=request,status=status,saved=stamp))
         preferences=self.preference_context()
-        while records or notes or past or preferences:
-            body=json.dumps(dict(preferences=preferences,notes=notes,recent=records,previous_tasks=past),ensure_ascii=False,separators=(',',':'))
+        matches=list(selected)[:4]
+        while records or notes or past or preferences or matches:
+            body=json.dumps(dict(preferences=preferences,notes=notes,recent=records,previous_tasks=past,relevant_memories=matches),ensure_ascii=False,separators=(',',':'))
             if len(body)<=MAX_PROMPT:return body
             if past:past.pop()
             elif records:records.pop(0)
-            elif notes:notes=notes[1:]
+            elif notes:
+                if query:notes.pop()
+                else:notes=notes[1:]
+            elif matches:matches.pop()
             else:break
         return ''

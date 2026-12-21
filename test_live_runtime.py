@@ -199,3 +199,49 @@ class TestPreferenceMemory(unittest.TestCase):
         m.set_enabled(False)
         self.assertEqual(m.prompt(('desktop',)),'')
         self.assertEqual(m.preference_context(),{})
+
+
+class TestHybridMemoryRetrieval(unittest.TestCase):
+    def test_old_relevant_record_beats_recent_unrelated(self):
+        from context_memory import ContextMemory,MAX_PROMPT
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import json
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            m.record(('desktop',),'task','Відкрити калькулятор','Verified','verified')
+            for i in range(30):m.record(('desktop',),'task','Open document '+str(i),'Sent','sent')
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            candidates=m.candidates(('desktop',),'Що було з калькулятором?')
+            hit=next(x for x in candidates if 'калькулятор' in x['text'])
+            from memory_retrieval import select
+            picked=select(json.dumps({'memory_ids':[hit['id']]}),candidates)
+            context=m.prompt(('desktop',),query='калькулятор',selected=picked)
+            self.assertLessEqual(len(context),MAX_PROMPT)
+            self.assertEqual(json.loads(context)['relevant_memories'][0]['status'],'verified')
+
+    def test_model_selects_paraphrase_without_literal_match(self):
+        from memory_retrieval import shortlist,select,relevance
+        import json
+        rows=[{'kind':'task','text':'Open Notepad','status':'sent'},{'kind':'task','text':'Launch Calculator','status':'verified'}]
+        self.assertEqual(relevance('блокнот',rows[0]['text']),0)
+        candidates=shortlist('блокнот',rows)
+        hit=next(x for x in candidates if x['text']=='Open Notepad')
+        raw=json.dumps({'kind':'answer','text':'','memory_ids':[hit['id']]})
+        from semantic_intent import parse
+        self.assertEqual(parse(raw),('answer',''))
+        self.assertEqual(select(raw,candidates),[rows[0]])
+        self.assertEqual(select('{"memory_ids":[999]}',candidates),[])
+        self.assertEqual(select('{"memory_ids":[true]}',candidates),[])
+        self.assertEqual(select('{"memory_ids":[1,1]}',candidates),[])
+
+    def test_scope_and_privacy(self):
+        from context_memory import ContextMemory
+        m=ContextMemory(None)
+        m.record(('window',1),'task','Notepad one','Sent','sent')
+        m.record(('window',2),'task','Notepad two','Sent','sent')
+        m.record(('desktop',),'task','Open Calculator','Sent','sent')
+        self.assertEqual([r['text'] for r in m.candidates(('window',1),'Notepad')],['Notepad one'])
+        self.assertEqual(m.candidates(('desktop',),'password: abc'),[])
+        m.set_enabled(False)
+        self.assertEqual(m.candidates(('window',1),'Notepad'),[])
