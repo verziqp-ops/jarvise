@@ -164,14 +164,38 @@ def saved_automation_level(options):
 
 def ordinary_local_launch(goal,scope,level):
     """Small trusted system-app capability, not arbitrary launch or shell."""
-    from control import parse,PROGRAMS
+    from control import parse,PROGRAMS,SITES
     if automation_level(level)==0 or scope not in (('desktop',),('virtual-desktop',)):
         return None
-    if not ordinary_open_names(goal):return None
+    from control import action_request,spoken_question
+    from voice_review import read_only_request
+    if not isinstance(goal,str) or read_only_request(goal) or spoken_question(goal) or not action_request(goal):return None
     actions=parse(goal)
     if len(actions)!=1 or actions[0][0]!='open':return None
     name=actions[0][1]
-    return name if name in PROGRAMS and name in ('калькулятор','блокнот','провідник','проводник','paint') else None
+    if name in PROGRAMS and name in ('калькулятор','блокнот','провідник','проводник','paint'):return name
+    # Fixed public destinations only, never a model-generated URL.
+    return name if name in SITES and name in ('google','youtube','spotify') else None
+
+def ordinary_file_search(goal,scope,level):
+    """Search for an explicitly named file, without opening any result."""
+    from control import parse,valid_file_query,action_request,spoken_question
+    from voice_review import read_only_request
+    if automation_level(level)==0 or scope not in (('desktop',),('virtual-desktop',)):return None
+    if not isinstance(goal,str) or read_only_request(goal) or spoken_question(goal) or not action_request(goal):return None
+    actions=parse(goal)
+    if len(actions)!=1 or actions[0][0]!='file':return None
+    value=actions[0][1]
+    if not valid_file_query(value) or SENSITIVE.search(value):return None
+    return value
+
+def ambiguous_desktop_files(goal):
+    """Ask for missing file identities, rather than opening random files."""
+    import re
+    from control import normalize_voice
+    if not isinstance(goal,str):return False
+    s=normalize_voice(goal).casefold().strip(' .!?')
+    return bool(re.fullmatch(r'(?:відкрий|открой|open)\s+(?:(?:два|дві|две|три|кілька|несколько|two|three|\d{1,2})\s+)?(?:файл(?:а|и|ів|ов)?|фотограф(?:ії|ій|ии|ий)|фото|files?|photos?)(?:\s+(?:з|із|с|from)\s+(?:робочого столу|рабочего стола|(?:the )?desktop))?',s))
 
 def navigation_goal_text(goal,role,text):
     """Exact destination or literal query from the current explicit goal.

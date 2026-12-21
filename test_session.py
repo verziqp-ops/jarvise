@@ -982,7 +982,25 @@ class TestSingleAutomationControl(unittest.TestCase):
         for scope in (('desktop',),('virtual-desktop',)):
             self.assertEqual(drafts.ordinary_local_launch('відкрий калькулятор',scope,2),'калькулятор')
             self.assertEqual(drafts.ordinary_local_launch('відкрий блокнот',scope,1),'блокнот')
-            for goal in ('відкрий калькулятор і видали файл','не відкрий калькулятор','як відкрити калькулятор?','відкрий Google','відкрий cmd'):
+            for goal in ('відкрий калькулятор і видали файл','не відкрий калькулятор','як відкрити калькулятор?','відкрий cmd'):
                 self.assertIsNone(drafts.ordinary_local_launch(goal,scope,2),goal)
         self.assertIsNone(drafts.ordinary_local_launch('відкрий калькулятор',('window',1,2,3),2))
         self.assertIsNone(drafts.ordinary_local_launch('відкрий калькулятор',('desktop',),0))
+
+
+class TestOrdinaryNavigationWithoutPrompts(unittest.TestCase):
+    def test_public_destination_uses_fixed_launch(self):
+        import drafts
+        for scope in (('desktop',),('virtual-desktop',)):
+            self.assertEqual(drafts.ordinary_local_launch('Відкрий Google',scope,2),'google')
+            self.assertIsNone(drafts.ordinary_local_launch('як відкрити Google?',scope,2))
+            self.assertIsNone(drafts.ordinary_local_launch('відкрий https://example.com',scope,2))
+        self.assertIsNone(drafts.ordinary_local_launch('Відкрий Google',('desktop',),0))
+
+    def test_named_search_not_arbitrary_open(self):
+        import drafts
+        self.assertEqual(drafts.ordinary_file_search('знайди файл photo.png',('virtual-desktop',),2),'photo.png')
+        self.assertIsNone(drafts.ordinary_file_search('знайди файл script.ps1',('virtual-desktop',),2))
+        self.assertIsNone(drafts.ordinary_file_search('знайди файл photo.png',('window',1,2,3),2))
+        self.assertTrue(drafts.ambiguous_desktop_files('Відкрий два файла з робочого столу'))
+        self.assertFalse(drafts.ambiguous_desktop_files('Відкрий файл photo.png'))

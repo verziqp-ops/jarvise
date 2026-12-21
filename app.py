@@ -2181,7 +2181,18 @@ class Freefall(Panel):
                     if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
                     control.launch('open',name)
                     self.memory.record(self.memory_scope,'task',text,'Windows launch request sent; window not verified','sent')
-                    self.say(self.t('Запуск програми надіслано Windows.','Запуск программы отправлен Windows.'))
+                    self.say(self.t('Запуск надіслано Windows.','Запуск отправлен Windows.'))
+                    return
+                query=drafts.ordinary_file_search(text,self.scope(),self.risk_slider.value())
+                if query:
+                    import win32api
+                    if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
+                    control.launch('file',query)
+                    self.memory.record(self.memory_scope,'task',text,'File search requested; results not verified','sent')
+                    self.say(self.t('Пошук файлу відкривається.','Поиск файла открывается.'))
+                    return
+                if drafts.ambiguous_desktop_files(text):
+                    self.say(self.t('Які саме файли відкрити? Назви їх або вкажи тип.','Какие именно файлы открыть? Назови их или укажи тип.'))
                     return
             if semantic=='visual_review':
                 self.think(text,'visual')

@@ -308,3 +308,7 @@ Start and Search auto-approval no longer depends on the model's exact caption or
 ### Single automation control and ordinary app launch
 
 The level slider is now the sole automation setting. A previously saved slider level takes precedence over the obsolete master toggle; legacy settings without a level migrate the old toggle. At nonzero levels, explicit recognized standard local app-open goals can use the existing fixed Windows launch capability on the whole desktop (either cursor), with no mouse movement, arbitrary executable paths or model-generated command line. The UI reports the launch request as sent, not verified. Specific-window scope, manual mode, repeat mode and alternate engines do not use this shortcut. Other input remains checked against the existing bounded policy; risky or unknown actions still require review. Duplicate input and the action cap remain enforced and are separately reported. Windows interactive verification remains necessary.
+
+### Prompt-free ordinary navigation
+
+Explicit open goals for fixed public Google, YouTube and Spotify destinations can use the existing Windows launch capability at nonzero automation levels on either whole-desktop cursor. Explicit literal file searches use the existing Windows search URI without opening results. Unspecified file-open goals ask for the intended files rather than wandering into Windows Search. No arbitrary URL, path, file execution, mouse movement, external submission or risky-action bypass is introduced. Real Windows behavior still requires testing.
