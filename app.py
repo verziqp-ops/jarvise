@@ -469,6 +469,9 @@ class Freefall(Panel):
         if words in ('відправляй','надсилай','надішли чернетку','отправь черновик','send the draft') and getattr(self,'chat_window',None):
             self.chat_action('send')
             return True
+        if getattr(self,'chat_window',None) and re.search(r'перепиши|перероби|перепиши|переделай|rewrite',words) and re.search(r'промп?т|prompt',words):
+            self.chat_action('rewrite')
+            return True
         if words in ('встав промпт','встав ідеї в цей чат','вставь промпт','paste the draft'):
             self.share_ideas(prompt=bool(self.idea_prompt))
             return True
@@ -556,7 +559,13 @@ class Freefall(Panel):
                 return
             from chat_window import ChatWindow
             self.chat_window=ChatWindow(brain.HOME/'ChatBrowser')
+        lang=self.lang()
         def run(token):
+            if command=='rewrite':
+                selected=self.chat_window.call('read','',token)
+                rewritten=self.bot.compile_ideas(selected[1],lang,token)
+                if not drafts.valid(rewritten):raise ValueError('Переформулюй запит до промпта.')
+                return self.chat_window.call('rewrite',(selected,rewritten),token)
             if command=='from_notepad':
                 from notepad_notes import read_notes
                 return self.chat_window.call('fill',read_notes(),token)
