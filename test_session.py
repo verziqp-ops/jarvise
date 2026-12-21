@@ -967,3 +967,22 @@ class TestShellAutomation(unittest.TestCase):
         with patch.dict('sys.modules',win32process=Mock()),patch('uia_read.shell_button') as invoke:
             self.assertIsNone(drafts.shell_button_role((10,20),(50,60),desktop,Event(),expected='start'))
             invoke.assert_not_called()
+
+
+class TestSingleAutomationControl(unittest.TestCase):
+    def test_slider_is_authoritative(self):
+        import drafts
+        self.assertEqual(drafts.saved_automation_level({'routine_auto':False,'automation_level':2}),2)
+        self.assertEqual(drafts.saved_automation_level({'routine_auto':True,'automation_level':0}),0)
+        self.assertEqual(drafts.saved_automation_level({'routine_auto':False}),0)
+        self.assertEqual(drafts.saved_automation_level({}),2)
+
+    def test_explicit_builtin_launch_has_narrow_scope(self):
+        import drafts
+        for scope in (('desktop',),('virtual-desktop',)):
+            self.assertEqual(drafts.ordinary_local_launch('відкрий калькулятор',scope,2),'калькулятор')
+            self.assertEqual(drafts.ordinary_local_launch('відкрий блокнот',scope,1),'блокнот')
+            for goal in ('відкрий калькулятор і видали файл','не відкрий калькулятор','як відкрити калькулятор?','відкрий Google','відкрий cmd'):
+                self.assertIsNone(drafts.ordinary_local_launch(goal,scope,2),goal)
+        self.assertIsNone(drafts.ordinary_local_launch('відкрий калькулятор',('window',1,2,3),2))
+        self.assertIsNone(drafts.ordinary_local_launch('відкрий калькулятор',('desktop',),0))

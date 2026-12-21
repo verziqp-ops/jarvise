@@ -141,8 +141,7 @@ class Freefall(Panel):
         self.speech_test.clicked.connect(self.compare_voice)
         self.terms_button.clicked.connect(self.edit_terms)
         self.voice_review.setChecked(options.get('voice_review_v2',False))
-        self.routine_mode.setChecked(bool(options.get('routine_auto',True)))
-        self.risk_slider.setValue(drafts.automation_level(options.get('automation_level',2)))
+        self.risk_slider.setValue(drafts.saved_automation_level(options))
         self.visual_tasks.setChecked(options.get('visual_tasks',True))
         self.knowledge_toggle.setChecked(options.get('online_knowledge',False))
         self.qwen.setCurrentIndex(int(options.get('qwen','2b')=='4b'))
@@ -202,7 +201,6 @@ class Freefall(Panel):
         self.system_toggle.toggled.connect(self.change_system_overview)
         self.system_inspect.clicked.connect(self.inspect_system)
         self.memory_edit.clicked.connect(self.edit_memory)
-        self.routine_mode.toggled.connect(self.change_routine_mode)
         self.risk_slider.valueChanged.connect(self.change_automation_level)
         self.draft_edit.clicked.connect(self.edit_draft)
         self.draft_copy.clicked.connect(self.copy_draft)
@@ -251,7 +249,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,memory_dreaming=self.memory_dream.isChecked(),voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),automation_level=self.risk_slider.value(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),system_overview=self.system_toggle.isChecked(),qwen=self.bot.variant,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,memory_dreaming=self.memory_dream.isChecked(),voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.risk_slider.value()>0,automation_level=self.risk_slider.value(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),system_overview=self.system_toggle.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -742,21 +740,13 @@ class Freefall(Panel):
             return self.chat_window.call(command,text,token)
         self.work('chat_action',run)
 
-    def change_routine_mode(self,on):
-        self.routine_labels()
-        if not self.preview:
-            try:
-                options=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
-                options['routine_auto']=bool(on)
-                self.cfg.write_text(json.dumps(options),'utf8')
-            except (OSError,ValueError,TypeError):pass
-
     def change_automation_level(self,value):
         self.routine_labels()
         if not self.preview:
             try:
                 options=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
                 options['automation_level']=drafts.automation_level(value)
+                options['routine_auto']=options['automation_level']>0
                 self.cfg.write_text(json.dumps(options),'utf8')
             except (OSError,ValueError,TypeError):pass
 
@@ -764,10 +754,9 @@ class Freefall(Panel):
         level=self.risk_slider.value()
         labels=(self.t('Ручний · усі дії','Ручной · все действия'),self.t('Звичайний · перевірені дії','Обычный · проверенные действия'),self.t('Максимум · перевірена навігація','Максимум · проверенная навигация'))
         self.risk_note.setText(self.t('Рівень автоматизації: ','Уровень автоматизации: ')+labels[level])
-        self.risk_slider.setEnabled(self.routine_mode.isChecked())
+        self.risk_slider.setEnabled(True)
         self.risk_slider.setToolTip(self.t('0 — ручний; 1 — звичайний; 2 — додаткова перевірена навігація. Ризиковані та невідомі дії завжди потребують підтвердження.','0 — ручной; 1 — обычный; 2 — дополнительная проверенная навигация. Рискованные и неизвестные действия всегда требуют подтверждения.'))
-        self.routine_mode.setText(self.t('Авто: звичайні перевірені дії','Авто: обычные проверенные действия')+(' · ON' if self.routine_mode.isChecked() else ' · OFF'))
-        self.routine_mode.setToolTip(self.t('Без повторних підтверджень: перевірений пошук Windows, доступні результати запуску звичайних програм, введення та навігація в класичному Блокноті, також для другого курсора. Невідомі та ризиковані дії — з погодженням. Esc — стоп.','Без повторных подтверждений: проверенный поиск Windows, доступные результаты запуска обычных программ, ввод и навигация в классическом Блокноте, также для второго курсора. Неизвестные и рискованные действия — с согласованием. Esc — стоп.'))
+
 
     def set_draft(self,text,persist=True):
         if self.project_id and persist:
@@ -1286,7 +1275,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,memory_dreaming=self.memory_dream.isChecked(),voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),automation_level=self.risk_slider.value(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),system_overview=self.system_toggle.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,memory_dreaming=self.memory_dream.isChecked(),voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.risk_slider.value()>0,automation_level=self.risk_slider.value(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),system_overview=self.system_toggle.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -2183,6 +2172,17 @@ class Freefall(Panel):
             if semantic in ('answer','screen','point'):
                 self.think(text,semantic)
                 return
+            if semantic in ('task','visual_review') and not self.repeat_mode.isChecked() and not self.engine.currentIndex():
+                name=drafts.ordinary_local_launch(text,self.scope(),self.risk_slider.value())
+                if name:
+                    # Explicit local app goal, fixed trusted executable; no
+                    # model-controlled path, key events or scope change.
+                    import win32api
+                    if win32api.GetAsyncKeyState(27)&0x8000:raise InterruptedError('Esc')
+                    control.launch('open',name)
+                    self.memory.record(self.memory_scope,'task',text,'Windows launch request sent; window not verified','sent')
+                    self.say(self.t('Запуск програми надіслано Windows.','Запуск программы отправлен Windows.'))
+                    return
             if semantic=='visual_review':
                 self.think(text,'visual')
                 return
@@ -2465,7 +2465,9 @@ class Freefall(Panel):
             self.say(self.t('Перевірено на екрані. ','Проверено на экране. ')+result.summary)
         else:
             detail=getattr(result,'error',None) or getattr(result,'summary',None) or result.status
-            if 'no permitted planner command' in str(detail):
+            if str(detail) in ('repeat or limit','duplicate input prevented','action limit reached'):
+                self.say(self.t('Зупинено: повтор дії або ліміт кроків. Результат не підтверджено.','Остановлено: повтор действия или лимит шагов. Результат не подтверждён.'))
+            elif 'no permitted planner command' in str(detail):
                 reasons={
                     'malformed_response':self.t('відповідь не відповідає JSON','ответ не соответствует JSON'),
                     'scope_no_text':self.t('ця область не підтримує ввід тексту','эта область не поддерживает ввод текста'),
@@ -2537,7 +2539,7 @@ class Freefall(Panel):
             label=getattr(self.agent,'target_label','')
             if label:action+=' · '+label[:96]
         label=getattr(self.agent,'target_label','') if self.agent else ''
-        automatic=bool(self.routine_mode.isChecked() and self.agent and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,self.agent.cancel,point=p,label=label,goal=self.active_task,navigation_target=self.browser_typed_target,level=self.risk_slider.value()))
+        automatic=bool(self.agent and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,self.agent.cancel,point=p,label=label,goal=self.active_task,navigation_target=self.browser_typed_target,level=self.risk_slider.value()))
         if kind=='repeat':
             self.say(action+' · '+self.t('Повторювати раз на секунду? Перевір ціль. Не використовуй для покупок, видалень чи переказів. Esc — стоп.','Повторять раз в секунду? Проверь цель. Не используй для покупок, удаления или переводов. Esc — стоп.'))
         elif automatic:self.say(action+' · '+self.t('Авто · Esc — стоп','Авто · Esc — стоп'))
@@ -2553,7 +2555,7 @@ class Freefall(Panel):
                 if input_interlocked(self):
                     self.approve.show()
                     return  # Require fresh explicit approval after interruption.
-                if self.routine_mode.isChecked() and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel,point=p,label=label,goal=self.active_task,navigation_target=self.browser_typed_target,level=self.risk_slider.value()):
+                if drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel,point=p,label=label,goal=self.active_task,navigation_target=self.browser_typed_target,level=self.risk_slider.value()):
                     self.confirm()
                 else:
                     self.approve.show()

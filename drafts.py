@@ -156,6 +156,23 @@ def ordinary_search_result(target,point,label,desktop,cancelled,goal):
 def automation_level(value):
     return value if type(value) is int and value in (0,1,2) else 1
 
+def saved_automation_level(options):
+    # New configurations have a single authoritative setting. Migrate the
+    # old master switch only when no explicit slider value was ever saved.
+    if 'automation_level' in options:return automation_level(options['automation_level'])
+    return 2 if options.get('routine_auto',True) else 0
+
+def ordinary_local_launch(goal,scope,level):
+    """Small trusted system-app capability, not arbitrary launch or shell."""
+    from control import parse,PROGRAMS
+    if automation_level(level)==0 or scope not in (('desktop',),('virtual-desktop',)):
+        return None
+    if not ordinary_open_names(goal):return None
+    actions=parse(goal)
+    if len(actions)!=1 or actions[0][0]!='open':return None
+    name=actions[0][1]
+    return name if name in PROGRAMS and name in ('калькулятор','блокнот','провідник','проводник','paint') else None
+
 def navigation_goal_text(goal,role,text):
     """Exact destination or literal query from the current explicit goal.
     Never infer permission to submit a page form or an arbitrary URL."""

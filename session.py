@@ -135,9 +135,12 @@ class Agent(LocalDecider):
     async def execute_step(self,cmd,op,pos,text=None):
         if self.cancel.is_set():return ExecResult(cmd,error='cancel')
         step=(op,pos)
-        if len(self.history)>=self.recovery.max_actions or self.recovery.repeated(op,pos,self.original):
-            self.kill.trigger('repeat or limit')
-            return ExecResult(cmd,error='repeat or limit')
+        if len(self.history)>=self.recovery.max_actions:
+            self.kill.trigger('action limit reached')
+            return ExecResult(cmd,error='action limit reached')
+        if self.recovery.repeated(op,pos,self.original):
+            self.kill.trigger('duplicate input prevented')
+            return ExecResult(cmd,error='duplicate input prevented')
         payload=(op,pos,self.original) if text is None else (op,pos,self.original,text)
         self.outbox.put(('step',payload))
         while not self.cancel.is_set():
