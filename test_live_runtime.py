@@ -703,3 +703,40 @@ class TestSystemMonitor(unittest.TestCase):
         self.assertIsNotNone(m.snapshot())
         m.stop()
         self.assertIsNone(m.snapshot())
+
+
+class TestFullDuplexLive(unittest.TestCase):
+    def test_read_only_answer_and_schema(self):
+        from semantic_intent import parse
+        import json
+        raw=json.dumps({'kind':'live_answer','text':'Поки перевіряю вікно.','memory_ids':[]})
+        self.assertEqual(parse(raw,active=True),('live_answer','Поки перевіряю вікно.'))
+        self.assertEqual(parse(raw),('clarify',''))
+        self.assertEqual(parse(raw,active=True,recording=True),('clarify',''))
+
+    def test_queue_does_not_cross_task_or_scope(self):
+        from duplex_live import DialogueQueue
+        q=DialogueQueue()
+        a,g,w=object(),object(),object()
+        self.assertTrue(q.add('What is this?',('desktop',),a,g,None,w))
+        self.assertEqual(q.take(('desktop',),a,g,None,w),'What is this?')
+        self.assertTrue(q.add('Another question',('desktop',),a,g,None,w))
+        self.assertIs(q.take(('desktop',),object(),g,None,w),False)
+        for i in range(6):self.assertTrue(q.add(str(i),('desktop',),a,g,None,w))
+        self.assertFalse(q.add('overflow',('desktop',),a,g,None,w))
+        q.clear()
+        self.assertFalse(q)
+
+    def test_interlock_and_context_never_claim_completion(self):
+        from duplex_live import input_interlocked,live_context,DialogueQueue
+        from types import SimpleNamespace
+        ui=SimpleNamespace(voice_speaking=True)
+        self.assertTrue(input_interlocked(ui))
+        ui.voice_speaking=False
+        self.assertFalse(input_interlocked(ui))
+        ui.semantic_job=object()
+        self.assertTrue(input_interlocked(ui))
+        a=SimpleNamespace(phase=('model',1),observations=[('click',(20,30),'no_visible_change')])
+        data=live_context(a,'Open app',True)
+        self.assertEqual(data['last_observations'],[{'action':'click','evidence':'no_visible_change'}])
+        self.assertTrue(data['awaiting_approval'])

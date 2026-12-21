@@ -22,6 +22,7 @@ from live_runtime import Goal, Warmup, cached_frame
 from window_input import text_ok
 from context_memory import ContextMemory,SENSITIVE
 from dreaming import Dreaming
+from duplex_live import DialogueQueue,input_interlocked,live_context
 from preference_memory import VALUES as PREF_VALUES,LABELS as PREF_LABELS,parse_set as parse_preference
 from natural_intent import validate_intent
 import semantic_intent
@@ -81,6 +82,7 @@ class Freefall(Panel):
         self.semantic_job=None
         self.semantic_thread=None
         self.semantic_queue=[]
+        self.dialogue_queue=DialogueQueue()
         self.retrieved_memory=[]
         self.plan_unknown_text=''
         self.realtime_connected=False
@@ -1478,6 +1480,7 @@ class Freefall(Panel):
 
     def abort(self,*_,keep_mic=False,keep_model=False):
         self.semantic_queue=[]
+        self.dialogue_queue.clear()
         if getattr(self,'semantic_job',None):
             self.semantic_job[0].set()
             self.semantic_job=None
@@ -1595,6 +1598,12 @@ class Freefall(Panel):
             return
         self.poll_agent()
         self.retired=[thread for thread in self.retired if thread.is_alive()]
+        if self.dialogue_queue and not self.semantic_job and not self.voice_token and not self.voice_speaking and not self.retired:
+            queued=self.dialogue_queue.take(self.scope(),self.agent,self.live_goal,self.repeat_action,self.cancel)
+            if queued is False:
+                self.listener_note.setText(self.t('Контекст репліки змінився. Повтори її.','Контекст реплики изменился. Повтори её.'))
+            elif queued:
+                self.start_semantic(queued,True)
         if self.semantic_queue and not self.semantic_job and not self.busy and not self.voice_token and not self.retired:
             if self.idea_recording:self.start_semantic(self.semantic_queue.pop(0),False)
             else:self.semantic_queue.clear()
@@ -1680,6 +1689,8 @@ class Freefall(Panel):
             if kind not in ('approve','no_pending') and hasattr(self,'semantic_job') and self.bot.ready():
                 if not self.idea_recording and kind in ('pause','resume','status','recall','greeting'):
                     pass  # cheap deterministic control, not a task template
+                elif active and not self.idea_recording and kind in ('amend','replace'):
+                    pass  # Explicit local task controls do not wait behind Qwen.
                 elif not self.idea_recording and getattr(self,'chat_window',None) and ' '.join(text.casefold().strip(' .,!?').split()) in ('відправляй','надсилай','надішли чернетку','отправь черновик','send the draft'):
                     if not self.semantic_job:self.handle_ideas(text)
                     return
@@ -1775,7 +1786,9 @@ class Freefall(Panel):
             if self.idea_recording and len(self.semantic_queue)<12:
                 self.semantic_queue.append(text)
                 self.listener_note.setText(self.t('Ідея в черзі.','Идея в очереди.'))
-            else:self.listener_note.setText(self.t('Ще розумію попередню фразу. Стоп доступний.','Ещё разбираю предыдущую фразу. Стоп доступен.'))
+            elif active and not self.idea_recording and self.dialogue_queue.add(text,self.scope(),self.agent,self.live_goal,self.repeat_action,self.cancel):
+                self.listener_note.setText(self.t('Репліка в черзі.','Реплика в очереди.'))
+            else:self.listener_note.setText(self.t('Черга зайнята. Повтори фразу; стоп доступний.','Очередь занята. Повтори фразу; стоп доступен.'))
             return
         if self.retired or self.replacement or (self.busy and not self.agent and not self.repeat_action):
             self.listener_note.setText(self.t('Поточна операція ще триває. Повтори фразу після її завершення.','Текущая операция ещё идёт. Повтори фразу после завершения.'))
@@ -1784,7 +1797,7 @@ class Freefall(Panel):
         rows=tuple(self.ideas.rows)
         candidates=self.memory.candidates(Freefall.memory_context_scope(self),text) if not self.idea_recording else []
         self.semantic_job=(token,self.scope(),self.agent,self.live_goal,self.paused_goal,self.repeat_action,self.idea_recording,rows,self.cancel,text,active,candidates)
-        request=json.dumps({'utterance':text,'active_task':self.live_goal.render() if self.live_goal else (self.active_task if active else ''),'paused':bool(self.paused_goal),'recording':self.idea_recording,'last_idea':rows[-1] if rows else None,'has_ideas':bool(rows),'has_chat':bool(getattr(self,'chat_window',None)),'preference_learning':bool(self.memory.enabled and self.memory.auto_preferences and self.scope()==('desktop',) and not SENSITIVE.search(text)),'memory':self.memory.prompt(Freefall.memory_context_scope(self),query=text),'memory_candidates':candidates,'project':self.project_name if self.scope()==('desktop',) else '', 'project_available':bool(not self.preview and self.scope()==('desktop',))},ensure_ascii=False)
+        request=json.dumps({'utterance':text,'live_context':live_context(self.agent,self.active_task,self.pending) if active else {},'active_task':self.live_goal.render() if self.live_goal else (self.active_task if active else ''),'paused':bool(self.paused_goal),'recording':self.idea_recording,'last_idea':rows[-1] if rows else None,'has_ideas':bool(rows),'has_chat':bool(getattr(self,'chat_window',None)),'preference_learning':bool(self.memory.enabled and self.memory.auto_preferences and self.scope()==('desktop',) and not SENSITIVE.search(text)),'memory':self.memory.prompt(Freefall.memory_context_scope(self),query=text),'memory_candidates':candidates,'project':self.project_name if self.scope()==('desktop',) else '', 'project_available':bool(not self.preview and self.scope()==('desktop',))},ensure_ascii=False)
         lang=self.lang()
         self.listener_note.setText(self.t('Розумію суть фрази…','Понимаю смысл фразы…'))
         def run():
@@ -1819,6 +1832,11 @@ class Freefall(Panel):
             return
         if kind.startswith('idea_'):
             self.apply_semantic_idea(kind,payload)
+            return
+        if kind=='live_answer':
+            # Display only: never route generated prose to command(), notes,
+            # clipboard, web search or any input executor.
+            self.listener_note.setText(payload)
             return
         if kind in ('task','answer','screen','point'):
             if active:
@@ -1877,7 +1895,7 @@ class Freefall(Panel):
 
     def tick_repeat(self):
         action=self.repeat_action
-        if not action or getattr(self,'semantic_job',None):return
+        if not action or input_interlocked(self):return
         def validate():
             if self.bound is not action.bound:raise ValueError('scope changed')
             self.shot=action.image
@@ -2062,9 +2080,12 @@ class Freefall(Panel):
         if self.realtime_audio is not None or not self.line.text().strip():return
         text=self.line.text().strip()
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
-        if (route(text,active,bool(self.pending))[0]=='busy' and not (hasattr(self,'semantic_job') and self.bot.ready())) or (getattr(self,'semantic_job',None) and not is_stop(text)):
+        if (route(text,active,bool(self.pending))[0]=='busy' and not (hasattr(self,'semantic_job') and self.bot.ready())) or (getattr(self,'semantic_job',None) and not active and not is_stop(text)):
             self.listener_note.setText(self.t('Попередній запит ще обробляється. Текст залишено; стоп доступний.','Предыдущий запрос ещё обрабатывается. Текст оставлен; стоп доступен.'))
             self.tab(0)
+            return
+        if active and self.semantic_job and len(self.dialogue_queue.items)>=6 and route(text,active,bool(self.pending))[0] not in ('stop','pause','resume','status','amend','replace','approve','no_pending','greeting','recall'):
+            self.listener_note.setText(self.t('Черга реплік повна. Текст залишено.','Очередь реплик заполнена. Текст сохранён.'))
             return
         self.cancel_partial()
         if self.voice_token:
@@ -2478,7 +2499,10 @@ class Freefall(Panel):
             agent=self.agent
             def run():
                 if self.pending is not pending or self.agent is not agent or agent.cancel.is_set():return
-                if not getattr(self,'semantic_job',None) and self.routine_mode.isChecked() and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel,point=p,label=label):
+                if input_interlocked(self):
+                    self.approve.show()
+                    return  # Require fresh explicit approval after interruption.
+                if self.routine_mode.isChecked() and drafts.routine_step(op,kind,target,self.pending_text,self.bound,self.desktop,agent.cancel,point=p,label=label):
                     self.confirm()
                 else:
                     self.approve.show()
@@ -2500,7 +2524,7 @@ class Freefall(Panel):
 
     def confirm(self):
         if not self.pending:return
-        if getattr(self,'semantic_job',None):
+        if input_interlocked(self):
             self.approve.show()
             self.listener_note.setText(self.t('Спочатку завершую розуміння уточнення.','Сначала разбираю уточнение.'))
             return
