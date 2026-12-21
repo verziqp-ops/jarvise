@@ -236,3 +236,7 @@ Optional local idle maintenance runs after 60 seconds of continuous idle, at mos
 ### Smart Forgetting
 
 Historical task summaries use relevance plus decaying recency. Old unrelated entries are omitted from normal query context, but remain recoverable in the journal and semantic candidate pool within the existing retention limits. Recent references and relevant old entries retain priority. Individual project task records can be deleted without removing other projects, ideas, or drafts. No automatic rewriting of user decisions or arbitrary early deletion of task outcomes.
+
+### Real-Time Intelligence · phase 1
+
+Independent UI Automation and focused-field reads run concurrently. A verified text readback skips redundant visual polling; other actions use bounded adaptive observation (80/200/440/720 ms deadlines) without repeatedly encoding screenshots. The next FullPlanner turn captures fresh evidence. Public reference lookup advances through a read-only turn before a fresh proposal rather than changing the dispatch frame in place. Three reference requests per task remain the cap. All input approvals and fresh target checks remain in force. Timings are design targets, not measured end-to-end performance.

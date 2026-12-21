@@ -585,3 +585,38 @@ class TestSmartForgetting(unittest.TestCase):
             self.assertEqual(m.project_tasks(('project',a)),[])
             self.assertEqual(m.projects.get(a)[1],['Keep design'])
             self.assertEqual(m.recent_task(('project',b)),'Open app')
+
+
+class TestRealtimeIntelligence(unittest.IsolatedAsyncioTestCase):
+    async def test_perception_runs_concurrently(self):
+        import threading
+        from realtime_intelligence import read_perception
+        barrier=threading.Barrier(2,timeout=2)
+        def ui(*args):
+            barrier.wait()
+            return [{'name':'Search'}]
+        def focus():
+            barrier.wait()
+            return ('search',1),(5,5)
+        rows,hint=await read_perception(ui,focus,(100,100),threading.Event())
+        self.assertEqual(rows,[{'name':'Search'}])
+        self.assertIn('search',hint)
+
+    async def test_verified_text_skips_frame_polling(self):
+        import threading
+        from realtime_intelligence import observe_result
+        result=await observe_result(lambda:self.fail('unnecessary capture'),None,None,(0,0),threading.Event(),True)
+        self.assertEqual(result,'text_readback_verified')
+
+    async def test_early_screen_change_and_cancel(self):
+        import threading
+        from realtime_intelligence import observe_result
+        calls=[]
+        async def sleep(seconds):calls.append(seconds)
+        result=await observe_result(lambda:'after',lambda *args:'target_region_changed','before',(0,0),threading.Event(),sleep=sleep,clock=lambda:0)
+        self.assertEqual(result,'target_region_changed')
+        self.assertEqual(calls,[.08])
+        cancel=threading.Event()
+        cancel.set()
+        with self.assertRaises(InterruptedError):
+            await observe_result(lambda:self.fail('capture after cancel'),None,None,(0,0),cancel)

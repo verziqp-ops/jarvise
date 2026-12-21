@@ -14,6 +14,7 @@ from freefall.act.executor import ExecResult
 from freefall.decide.base import Answer
 from freefall.types import Message
 from session import Agent
+from realtime_intelligence import read_perception
 from spatial_memory import prioritize,observed_control
 from visual_spatial import observation as visual_observation,candidates as visual_candidates
 from window_input import text_ok, EDIT_KEYS, edit_key_line
@@ -141,6 +142,7 @@ class FullPlanner(Agent):
         self.knowledge=KnowledgeBudget()
         self.online_knowledge=bool(online_knowledge)
         self.public_reference=''
+        self.reference_requests=0
         self.draft_context=draft_context[:3000]
         self.ui_read=ui_read
         self.unified=bool(unified)
@@ -199,21 +201,13 @@ class FullPlanner(Agent):
         self.target_label=''
         self.spatial_candidate=None
         self.visual_candidate=None
-        self.set_phase('uia')
-        if self.ui_read and not self.cancel.is_set():
+        async def perception():
+            self.set_phase('uia')
+            fresh_rows,focus_hint=await read_perception(self.ui_read,self.focus,self.original.size,self.cancel)
             from uia_read import context_hint
-            rows=await asyncio.to_thread(self.ui_read,self.original.size,self.cancel)
-            if rows:
-                rows=prioritize(rows,(*self.spatial,*self.spatial_observations))
-                hint=context_hint(rows,self.original.size)
-        focus_hint=''
-        if self.focus and not self.cancel.is_set():
-            self.set_phase('focus')
-            try:
-                focused,_=await asyncio.to_thread(self.focus)
-                role=focused[0] if isinstance(focused,tuple) and focused[0] in ('browser','search') else 'editor'
-                focus_hint='\nVerified focus: '+role
-            except Exception:focus_hint='\nNo verified text field. Focus a visible field before typing.'
+            fresh_rows=prioritize(fresh_rows,(*self.spatial,*self.spatial_observations))
+            return fresh_rows,context_hint(fresh_rows,self.original.size) if fresh_rows else '',focus_hint
+        rows,hint,focus_hint=await perception()
         failed_crops=set()
         for attempt in range(4):
             if self.cancel.is_set():return
@@ -251,14 +245,23 @@ class FullPlanner(Agent):
                 try:proposal=json.loads(raw)
                 except (TypeError,ValueError):proposal=None
                 if isinstance(proposal,dict) and proposal.get('action')=='knowledge_lookup':
-                    if self.online_knowledge and set(proposal)=={'action','query','reason'} and proposal['reason'] in ('unfamiliar','blocked','current_information') and (proposal['reason']!='blocked' or attempt>0 or self.learning_events):
+                    if not self.online_knowledge or set(proposal)!={'action','query','reason'} or not isinstance(proposal.get('query'),str) or proposal['reason'] not in ('unfamiliar','blocked','current_information') or (proposal['reason']=='blocked' and not (attempt>0 or self.learning_events)) or self.reference_requests>=3 or len(self.knowledge.attempted)>=3 or ' '.join(proposal['query'].split()).casefold() in self.knowledge.attempted:
+                        feedback='Online reference unavailable or already checked. Continue locally or explain the blocker.'
+                        continue
+                    if self.online_knowledge:
+                        self.reference_requests+=1
                         self.set_phase('knowledge')
                         try:reference=await asyncio.to_thread(self.knowledge.lookup,proposal['query'],self.task,self.cancel)
                         except InterruptedError:return
                         self.public_reference=(self.public_reference+'\n'+reference)[-3600:]
-                    feedback='Use applicable public reference only if current evidence supports it. Do not repeat a lookup; continue locally or explain the blocker.'
-                    self.frame()
-                    continue
+                    self.recovery.note('Public reference obtained or unavailable. Use current evidence, do not repeat the lookup.')
+                    # The upstream engine owns this turn's frame and mapping.
+                    # Yield a read-only wait so the next turn captures a new
+                    # frame and collects fresh UIA/focus evidence together.
+                    self.planning_seconds=time.monotonic()-started
+                    self.set_phase('proposal')
+                    yield 'wait 0\n'
+                    return
                 draft=draft_text(raw) if self.unified else None
                 if draft is not None:
                     self.outbox.put(('draft',draft))

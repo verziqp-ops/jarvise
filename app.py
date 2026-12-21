@@ -1525,7 +1525,7 @@ class Freefall(Panel):
             phase=getattr(agent,'phase',None)
             if phase and not self.pending:
                 name,started=phase
-                titles={'capture':self.t('Захоплення кадру','Захват кадра'),'uia':self.t('Читання елементів Windows','Чтение элементов Windows'),'focus':self.t('Перевірка фокуса','Проверка фокуса'),'model':self.t('Очікую Qwen','Ожидаю Qwen'),'vision':self.t('Додатковий локальний зір','Дополнительное локальное зрение'),'zoom':self.t('Перевірка збільшеної цілі','Проверка увеличенной цели'),'proposal':self.t('Підготовка дії','Подготовка действия'),'verify':self.t('Перевірка результату','Проверка результата')}
+                titles={'capture':self.t('Захоплення кадру','Захват кадра'),'uia':self.t('Читання елементів Windows','Чтение элементов Windows'),'focus':self.t('Перевірка фокуса','Проверка фокуса'),'model':self.t('Очікую Qwen','Ожидаю Qwen'),'vision':self.t('Додатковий локальний зір','Дополнительное локальное зрение'),'zoom':self.t('Перевірка збільшеної цілі','Проверка увеличенной цели'),'knowledge':self.t('Шукаю публічну довідку','Ищу публичную справку'),'proposal':self.t('Підготовка дії','Подготовка действия'),'verify':self.t('Перевірка результату','Проверка результата')}
                 if name in titles:self.plan_time.setText(titles[name]+f' · {max(0,now-started):.1f} s')
         import win32api
         for key,fn in ((119,self.listen),(27,self.abort)):

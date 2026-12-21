@@ -5,6 +5,7 @@ import queue
 import threading
 import time
 from recovery import Recovery, similar, ActionReceipt, observed_change
+from realtime_intelligence import observe_result
 from freefall.brain import Brain, BrainConfig
 from freefall.clock import SessionClock
 from freefall.safety.gate import SafetyGate
@@ -160,14 +161,15 @@ class Agent(LocalDecider):
         self.history.append(step)
         self.recovery.record(op,pos,before)
         sent=self.clock.now()
-        evidence='no_visible_change'
-        for delay in (.12,.24,.36):
-            await asyncio.sleep(delay)
-            if self.cancel.is_set():return ExecResult(cmd,error='cancel')
-            self.frame()
-            evidence=observed_change(before,self.original,pos)
-            if evidence!='no_visible_change':break
         verified=isinstance(approved,ActionReceipt) and approved.text_verified and op=='type'
+        def fresh():
+            # Observation needs pixels, not another JPEG encoding/ring entry.
+            # Keep the dispatch frame immutable; the next planner turn captures
+            # and encodes its own fresh screen.
+            return self.capture()
+        try:evidence=await observe_result(fresh,observed_change,before,pos,self.cancel,verified)
+        except InterruptedError:return ExecResult(cmd,error='cancel')
+        if type(self) is Agent:self.frame()
         self.observations.append((op,pos,'text_readback_verified' if verified else evidence))
         self.observations=self.observations[-8:]
         # This is a posted, observed action, not a proof of task completion.
