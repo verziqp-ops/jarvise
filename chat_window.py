@@ -14,6 +14,7 @@ class ChatWindow:
         result=queue.Queue(1)
         self.jobs.put((command,text,cancel,result))
         while not cancel.is_set():
+            if not self.thread.is_alive():raise RuntimeError('Browser controller unavailable. Restart Freefall.')
             try:
                 ok,value=result.get(timeout=.1)
                 if ok:return value
@@ -45,6 +46,17 @@ class ChatWindow:
                         raise ValueError('Select the conversation on chatgpt.com.')
                     if command=='open':
                         result.put((True,'ChatGPT · вибери потрібний чат'))
+                        continue
+                    if command=='select':
+                        link=page.get_by_role('link',name=text,exact=True)
+                        if link.count()!=1 or not link.is_visible():raise ValueError('Select one visible conversation by its full title.')
+                        href=link.get_attribute('href') or ''
+                        import re
+                        if not re.fullmatch(r'/c/[a-zA-Z0-9-]+',href):raise ValueError('Not a conversation link.')
+                        link.click(timeout=2500)
+                        page.wait_for_url('https://chatgpt.com'+href,timeout=5000)
+                        pending=None
+                        result.put((True,'ChatGPT · '+text))
                         continue
                     editor=page.locator('#prompt-textarea:visible')
                     if editor.count()!=1:raise ValueError('Select a chat and finish signing in.')
