@@ -450,6 +450,10 @@ class Freefall(Panel):
     def handle_ideas(self,text):
         import re
         words=' '.join(text.casefold().strip(' .,!?').split())
+        select=re.fullmatch(r'(?:вибери чат|відкрий чат з назвою|выбери чат|select chat)\s+[«"]?(.+?)[»"]?',text.strip(),re.I)
+        if select and getattr(self,'chat_window',None):
+            self.chat_action('select',select[1].strip())
+            return True
         if words in ('відкрий чат гпт','відкрий chatgpt','открой чат гпт','open chatgpt'):
             self.chat_action('open')
             return True
