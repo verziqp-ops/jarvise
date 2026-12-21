@@ -788,3 +788,55 @@ class TestPredictivePlanner(unittest.TestCase):
             w.observe(w.frame(im,win,win),rows,'',win)
             evidence='no_visible_change' if mode=='failed' else 'target_region_changed'
             self.assertEqual(p.take('changed goal' if mode=='goal' else 'goal',w,0 if mode=='no_input' else 1,[('click',(1,1),evidence)]),'')
+
+
+class TestAdaptiveVision(unittest.TestCase):
+    def test_local_changes_and_scene_reset(self):
+        from adaptive_vision import AdaptiveVision
+        from PIL import Image,ImageDraw
+        v=AdaptiveVision()
+        a=Image.new('RGB',(320,180),'black')
+        v.update(a)
+        self.assertEqual(v.scene,'new_scene')
+        b=a.copy()
+        ImageDraw.Draw(b).rectangle((5,5,20,20),fill='red')
+        v.update(b)
+        self.assertEqual(v.scene,'local_changes')
+        self.assertIn((0,0,125,166),v.regions)
+        v.update(b.copy())
+        self.assertEqual(v.scene,'mostly_unchanged')
+        self.assertEqual(v.regions,())
+        v.update(b,reset=True)
+        self.assertEqual(v.scene,'new_scene')
+
+    def test_adaptive_detail_and_current_frame_cache(self):
+        from adaptive_vision import AdaptiveVision
+        from PIL import Image
+        from unittest.mock import patch
+        v=AdaptiveVision()
+        a=Image.new('RGB',(1920,1080),'white')
+        v.update(a)
+        self.assertEqual(v.detail([],0),1024)
+        v.update(a)
+        sparse=[{'point':p} for p in ((100,100),(900,500),(1700,800))]
+        dense=[{'point':p} for p in ((100,100),(105,100))]
+        self.assertEqual(v.detail(sparse,0),768)
+        self.assertEqual(v.detail(dense,0),1280)
+        self.assertEqual(v.detail([],1),1536)
+        with patch('adaptive_vision.encode_jpeg',return_value=b'encoded') as encode:
+            self.assertEqual(v.overview(a,b'base',sparse,0),b'encoded')
+            self.assertEqual(v.overview(a,b'base',sparse,0),b'encoded')
+            self.assertEqual(encode.call_count,1)
+            v.update(a)
+            v.overview(a,b'base',sparse,0)
+            self.assertEqual(encode.call_count,2)
+
+    def test_unknown_and_large_changes_keep_full_context(self):
+        from adaptive_vision import AdaptiveVision
+        from PIL import Image
+        v=AdaptiveVision()
+        v.update(Image.new('RGB',(320,180),'black'))
+        v.update(Image.new('RGB',(320,180),'white'))
+        self.assertEqual(v.scene,'widespread_changes')
+        self.assertEqual(v.regions,())
+        self.assertEqual(v.detail([],0),1024)

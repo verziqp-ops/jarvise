@@ -256,3 +256,7 @@ An active local task can receive ordinary conversational questions through the s
 ### Predictive Planner · phase 1
 
 An input proposal may carry one optional semantic lookahead (next likely target and an expected observation) in the same Qwen response, with no future coordinates or executable commands. The hint is used at most once, only after the previous input was posted, the new frame and scope are consistent, and current UIA/focus or visible screen-change evidence matches. Failed steps, window changes, duplicate targets and changed goals discard it. All future actions still require a new planner response and the normal validation/approval path. This is conditional lookahead, not parallel speculative inference or measured end-to-end acceleration.
+
+### Adaptive Vision · phase 1
+
+A local 320×180 RGB comparison yields up to six coarse changed regions in full-screen normalized coordinates. Widespread changes or a new window invalidate local region hints. The unified visual planner uses adaptive full-frame detail (768 for stable sparse UIA layouts, 1024 normal, 1280 for crowded controls, 1536 on retries, capped by source size). Current-frame encoded alternatives are cached only until the next frame. Fresh UIA, native-resolution target crops and approval/verification gates remain unchanged. This is attention guidance and adaptive resolution, not a cropped-only model or guaranteed speedup; actual inference latency still requires hardware benchmarks.
