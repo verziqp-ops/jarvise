@@ -49,6 +49,8 @@ class Agent(LocalDecider):
         self.learning_events=[]
         self.spatial_candidate=None
         self.spatial_observations=[]
+        self.visual_candidate=None
+        self.visual_observations=[]
 
     def observe_failure(self,code):
         if len(self.learning_events)<256:self.learning_events.append(code)
@@ -172,6 +174,9 @@ class Agent(LocalDecider):
         if op in ('click','double') and self.spatial_candidate and evidence=='target_region_changed' and len(self.spatial_observations)<32:
             self.spatial_observations.append(self.spatial_candidate)
         self.spatial_candidate=None
+        if op in ('click','double') and self.visual_candidate and evidence!='no_visible_change' and len(self.visual_observations)<32:
+            self.visual_observations.append(self.visual_candidate)
+        self.visual_candidate=None
         if evidence=='no_visible_change' and not verified:
             self.observe_failure('no_visible_change')
             self.recovery.note('Last input was posted but no substantial screen change was observed. Check the result, do not blindly resend it.')

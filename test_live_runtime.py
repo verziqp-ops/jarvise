@@ -348,3 +348,77 @@ class TestSpatialMemory(unittest.TestCase):
             self.assertEqual(m.spatial_for(('desktop',),'Find app'),[key])
             m.delete_task(m.past_tasks()[0][0])
             self.assertEqual(m.spatial_for(('desktop',),'Find app'),[])
+
+
+class TestUniversalKnowledge(unittest.TestCase):
+    def test_public_query_validation_and_cache(self):
+        from knowledge_engine import KnowledgeBudget,public_query,clear_cache
+        from threading import Event
+        clear_cache()
+        self.assertEqual(public_query('Blender bevel tutorial','How to bevel in Blender'),'Blender bevel tutorial')
+        self.assertIsNone(public_query('Blender private username','Blender bevel'))
+        self.assertIsNone(public_query('Blender password','Blender password'))
+        self.assertIsNone(public_query('https://example.com','https://example.com'))
+        calls=[]
+        def fetch(q,cancel):
+            calls.append(q)
+            return 'Public guide'
+        cancel=Event()
+        budget=KnowledgeBudget()
+        self.assertEqual(budget.lookup('Blender bevel tutorial','Blender bevel',cancel,fetch,lambda:100),'Public guide')
+        self.assertIn('already checked',budget.lookup('Blender bevel tutorial','Blender bevel',cancel,fetch,lambda:101))
+        self.assertEqual(KnowledgeBudget().lookup('Blender bevel tutorial','Blender bevel',cancel,fetch,lambda:102),'Public guide')
+        self.assertEqual(len(calls),1)
+        self.assertIn('cooldown',budget.lookup('Blender bevel help','Blender bevel',cancel,fetch,lambda:103))
+        clear_cache()
+
+    def test_bounded_lookup_and_failed_cache(self):
+        from knowledge_engine import KnowledgeBudget,clear_cache
+        from threading import Event
+        clear_cache()
+        calls=[]
+        def fetch(q,cancel):
+            calls.append(q)
+            return ''
+        b=KnowledgeBudget()
+        for i,q in enumerate(('Blender bevel','Blender bevel guide','Blender bevel tutorial','Blender bevel documentation')):
+            b.lookup(q,'Blender bevel',Event(),fetch,lambda:100+i*21)
+        self.assertEqual(len(calls),3)
+        self.assertIn('Previously unavailable',KnowledgeBudget().lookup('Blender bevel','Blender bevel',Event(),fetch,lambda:200))
+        self.assertEqual(len(calls),3)
+        clear_cache()
+
+class TestVisualSpatialMemory(unittest.TestCase):
+    def test_visual_without_uia_and_current_fingerprint(self):
+        from PIL import Image,ImageDraw
+        from visual_spatial import observation,candidates
+        im=Image.new('RGB',(400,300),'black')
+        draw=ImageDraw.Draw(im)
+        draw.rectangle((90,90,110,110),fill='white')
+        draw.line((90,90,110,110),fill='black',width=3)
+        row=observation(im,'Game inventory',(100,100))
+        self.assertIsNotNone(row)
+        self.assertIn((100,100),candidates(im,'Game inventory',[row]))
+        self.assertEqual(candidates(im,'Other label',[row]),[])
+        self.assertEqual(candidates(im,'Game inventory',[('bad',)]),[])
+
+    def test_visual_persistence_scope_and_clear(self):
+        from PIL import Image,ImageDraw
+        from visual_spatial import observation
+        from context_memory import ContextMemory
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        im=Image.new('RGB',(400,300),'black')
+        ImageDraw.Draw(im).rectangle((90,90,110,110),fill='white')
+        row=observation(im,'Inventory',(100,100))
+        self.assertIsNotNone(row)
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            m.learn_visual(('window',1),'Game',[row],True)
+            m.learn_visual(('desktop',),'Game',[row],False)
+            self.assertFalse(m.visual_spatial.path.exists())
+            m.learn_visual(('desktop',),'Game',[row],True)
+            self.assertEqual(m.visual_for(('desktop',),'Another goal'),[row])
+            self.assertEqual(m.visual_for(('window',1),'Game'),[])
+            m.clear()
+            self.assertEqual(m.visual_for(('desktop',),'Game'),[])

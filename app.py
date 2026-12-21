@@ -128,6 +128,7 @@ class Freefall(Panel):
         self.voice_review.setChecked(options.get('voice_review_v2',False))
         self.routine_mode.setChecked(bool(options.get('routine_auto',True)))
         self.visual_tasks.setChecked(options.get('visual_tasks',True))
+        self.knowledge_toggle.setChecked(options.get('online_knowledge',False))
         self.qwen.setCurrentIndex(int(options.get('qwen','2b')=='4b'))
         self.bot.variant=self.qwen.currentData()
         self.vision_assist.setCurrentIndex(max(0,self.vision_assist.findData(options.get('vision_assist','off'))))
@@ -180,6 +181,7 @@ class Freefall(Panel):
         self.visual_tasks.toggled.connect(self.change_visual_tasks)
         self.qwen.currentIndexChanged.connect(self.changed)
         self.vision_assist.currentIndexChanged.connect(self.changed)
+        self.knowledge_toggle.toggled.connect(self.change_knowledge)
         self.memory_edit.clicked.connect(self.edit_memory)
         self.routine_mode.toggled.connect(self.change_routine_mode)
         self.draft_edit.clicked.connect(self.edit_draft)
@@ -228,7 +230,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -705,7 +707,7 @@ class Freefall(Panel):
         if on:
             self.authorizing=True
             try:
-                ok=QMessageBox.question(self,'Jarvis',self.t('Зберігати текст завдань, статус, коди помилок та хеші перевірених елементів інтерфейсу на E: до 30 днів? Без аудіо, знімків екрана, відповідей і приватних вікон. База без додаткового шифрування. Не диктуй секрети.','Хранить текст задач, статус, коды ошибок и хеши проверенных элементов интерфейса на E: до 30 дней? Без аудио, снимков экрана, ответов и частных окон. База без дополнительного шифрования. Не диктуй секреты.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+                ok=QMessageBox.question(self,'Jarvis',self.t('Зберігати текст завдань, статус, коди помилок та хеші та приблизні позиції перевірених елементів інтерфейсу на E: до 30 днів? Без аудіо, знімків екрана, відповідей і приватних вікон. База без додаткового шифрування. Не диктуй секрети.','Хранить текст задач, статус, коды ошибок и хеши и приблизительные позиции проверенных элементов интерфейса на E: до 30 дней? Без аудио, снимков экрана, ответов и частных окон. База без дополнительного шифрования. Не диктуй секреты.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
             finally:self.authorizing=False
             if not ok:
                 self.memory_history.blockSignals(True)
@@ -853,7 +855,32 @@ class Freefall(Panel):
 
     def visual_labels(self):
         self.visual_tasks.setText(self.t('ШІ керує курсором','ИИ управляет курсором')+(' · ON' if self.visual_tasks.isChecked() else ' · OFF'))
+        self.knowledge_toggle.setText(self.t('Публічна онлайн-довідка','Публичная онлайн-справка')+(' · ON' if self.knowledge_toggle.isChecked() else ' · OFF'))
         self.visual_note.setText(self.t('ON: ШІ сам планує дії на екрані. OFF: швидкі готові команди.','ON: ИИ сам планирует действия на экране. OFF: быстрые готовые команды.'))
+
+    def change_knowledge(self,on):
+        from PySide6.QtWidgets import QMessageBox
+        from knowledge_engine import clear_cache
+        if on:
+            self.authorizing=True
+            try:ok=QMessageBox.question(self,'Jarvis',self.t('Дозволити пошук публічної довідки через Google/Bing, лише коли потрібно? Назви програм та тема запиту можуть надсилатися пошуковику. Не включай приватні дані.','Разрешить поиск публичной справки через Google/Bing, только когда нужно? Названия программ и тема запроса могут передаваться поисковику. Не включай личные данные.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+            finally:self.authorizing=False
+            if not ok:
+                self.knowledge_toggle.blockSignals(True)
+                self.knowledge_toggle.setChecked(False)
+                self.knowledge_toggle.blockSignals(False)
+                return
+        elif self.agent or self.busy:
+            self.abort()
+        if not on:clear_cache()
+        self.knowledge_toggle.setText(self.t('Публічна онлайн-довідка','Публичная онлайн-справка')+(' · ON' if on else ' · OFF'))
+        if not self.preview:
+            try:
+                settings=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
+                settings['online_knowledge']=bool(on)
+                self.cfg.write_text(json.dumps(settings),'utf8')
+            except (OSError,ValueError,TypeError):
+                self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
     def change_visual_tasks(self,on):
         self.visual_labels()
@@ -1032,7 +1059,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -2047,7 +2074,7 @@ class Freefall(Panel):
             self.agent=FullPlanner(self.bot,text,self.lang(),self.secondary,capture,
                 focus=self.bound.focused_edit if isinstance(self.bound,background.Bound) else (self.desktop.focused_edit if not self.secondary else None),
                 memory=self.memory.prompt(self.scope(),query=text,selected=getattr(self,'retrieved_memory',())),draft_context=self.local_draft if self.draft_scope==self.scope() else '',ui_read=scoped_reader(self.bound,self.desktop),can_drag=not self.secondary or isinstance(self.bound,background.Bound),can_enter=not self.secondary,window_input=isinstance(self.bound,background.Bound),
-                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture),vision_assist=self.vision_assist.currentData(),experience=self.memory.experience_for(self.scope(),text),spatial=self.memory.spatial_for(self.scope(),text)).start()
+                unified=kind=='visual',live_capture=lambda:cached_frame(feed,capture),vision_assist=self.vision_assist.currentData(),experience=self.memory.experience_for(self.scope(),text),spatial=self.memory.spatial_for(self.scope(),text),online_knowledge=self.knowledge_toggle.isChecked(),visual_spatial=self.memory.visual_for(self.scope(),text),visual_memory=self.memory.enabled).start()
             return
         self.shot=None
         if kind=='intent':
@@ -2083,6 +2110,7 @@ class Freefall(Panel):
                 if not self.bot.ready():raise ValueError('UI Automation: no unique match; install Qwen for visual search')
                 return self.bot.ask(text,lang,image,True,token,history)
             self.work(kind,locate)
+        elif kind=='answer' and self.knowledge_toggle.isChecked():self.work(kind,lambda token:self.bot.answer_with_knowledge(text,lang,token,history))
         else:self.work(kind,lambda token:self.bot.ask(text,lang,image,mode,token,history))
 
     def verify(self,pos):
@@ -2127,6 +2155,7 @@ class Freefall(Panel):
         failure_codes=list(getattr(self.agent,'failure_codes',[]))
         learning_events=list(getattr(self.agent,'learning_events',[]))
         spatial_observations=list(getattr(self.agent,'spatial_observations',[]))
+        visual_observations=list(getattr(self.agent,'visual_observations',[]))
         learning_goal=getattr(self.agent,'task',self.active_task)
         had_actions=bool(getattr(self.agent,'history',[]))
         self.agent=None
@@ -2139,6 +2168,7 @@ class Freefall(Panel):
         if kind!='error' and result.status!='asked':
             self.memory.learn(self.memory_scope,learning_goal,learning_events,verified=verified and had_actions)
             self.memory.learn_spatial(self.memory_scope,learning_goal,spatial_observations,verified=verified and had_actions)
+            self.memory.learn_visual(self.memory_scope,learning_goal,visual_observations,verified=verified and had_actions)
         if kind=='error':self.fault(result)
         elif result.status=='asked':
             summary=str(result.summary)[:400]

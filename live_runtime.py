@@ -52,7 +52,7 @@ def action_schema(capabilities):
     choices += [obj(op,{'point':point}) for op in ('up','down')]
     choices += [obj('wait',{'ms':{'type':'integer','minimum':0,'maximum':3000}})]
     choices += [obj(op,{'text':string}) for op in ('say','done')]
-    choices.append(obj('game_lookup',{'query':{'type':'string','minLength':3,'maxLength':140}}))
+    choices.append(obj('knowledge_lookup',{'query':{'type':'string','minLength':3,'maxLength':140},'reason':{'type':'string','enum':['unfamiliar','blocked','current_information']}}))
     choices.append(obj('draft',{'text':{'type':'string','minLength':1,'maxLength':3000}}))
     if capabilities[0]:choices.append(obj('type',{'text':string}))
     if capabilities[1]:choices.append(obj('drag',{'from':point,'to':point}))

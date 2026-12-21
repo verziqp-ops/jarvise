@@ -9,6 +9,7 @@ from memory_store import TaskJournal
 from preference_memory import Preferences
 from experience_memory import Experience
 from spatial_memory import SpatialMemory
+from visual_spatial import VisualSpatial
 from memory_retrieval import shortlist,relevance
 
 MAX_NOTES=12
@@ -32,6 +33,7 @@ class ContextMemory:
         self.journal=TaskJournal(path.parent/'Memory'/'tasks.sqlite') if path is not None else None
         self.experience=Experience(path.parent/'Memory'/'experience.sqlite' if path is not None else None)
         self.spatial=SpatialMemory(path.parent/'Memory'/'spatial.sqlite' if path is not None else None)
+        self.visual_spatial=VisualSpatial(path.parent/'Memory'/'visual-spatial.sqlite' if path is not None else None)
         self.enabled=bool(enabled)
         self.records=deque(maxlen=MAX_RECORDS)
         self.notes=[]
@@ -131,12 +133,25 @@ class ContextMemory:
             self.error=type(exc).__name__
             return []
 
+    def learn_visual(self,scope,goal,rows,verified=False):
+        if not self.enabled or not self.history or scope not in ('desktop',('desktop',)) or not clean(goal,320):return
+        try:self.visual_spatial.learn(goal,rows,verified)
+        except (OSError,sqlite3.Error,ValueError) as exc:self.error=type(exc).__name__
+
+    def visual_for(self,scope,goal):
+        if not self.enabled or not self.history or scope not in ('desktop',('desktop',)) or not clean(goal,320):return []
+        try:return self.visual_spatial.known(goal)
+        except (OSError,sqlite3.Error,ValueError) as exc:
+            self.error=type(exc).__name__
+            return []
+
     def delete_task(self,key):
         if self.journal is not None:self.journal.delete(key)
         # A deleted task must not leave a derived lesson behind. Clear all
         # aggregate lessons because a journal entry is not linked by ID.
         self.experience.clear()
         self.spatial.clear()
+        self.visual_spatial.clear()
         self.records.clear()
 
     def clear(self):
@@ -147,6 +162,7 @@ class ContextMemory:
         self.preferences.clear()
         self.experience.clear()
         self.spatial.clear()
+        self.visual_spatial.clear()
         self.error=''
 
     def record(self,scope,kind,request,outcome,status):
