@@ -1454,6 +1454,17 @@ class Freefall(Panel):
                 try:
                     edit=json.loads(raw.removeprefix('```json').removesuffix('```').strip())
                     op=edit['op']
+                    if op=='export_notes' and before:
+                        from notepad_notes import save_notes
+                        notes=self.ideas.text()
+                        self.work('chat_action',lambda token:save_notes(brain.HOME,notes))
+                        return
+                    if op in ('open_chat','select_chat','fill_notepad','fill_notes'):
+                        if op=='fill_notes':self.share_ideas(prompt=bool(self.idea_prompt))
+                        elif op=='select_chat' and edit.get('text','').strip():self.chat_action('select',edit['text'].strip())
+                        elif op=='open_chat':self.chat_action('open')
+                        elif op=='fill_notepad':self.chat_action('from_notepad')
+                        return
                     if op=='make_prompt' and before:
                         self.make_idea_prompt()
                         return
