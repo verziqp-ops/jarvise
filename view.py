@@ -341,6 +341,8 @@ class Panel(QWidget):
         self.memory_prefs=button('Preferences')
         self.projects_button=button()
         self.prefs.addWidget(self.projects_button)
+        self.workspace_button=button()
+        self.prefs.addWidget(self.workspace_button)
         self.memory_clear=button('Clear memory')
         self.memory_note=label('info')
         for w in (self.memory_toggle,self.memory_note,self.memory_edit,self.memory_history,self.memory_inspect,self.memory_auto,self.memory_prefs,self.memory_clear,self.draft_open):self.prefs.addWidget(w)

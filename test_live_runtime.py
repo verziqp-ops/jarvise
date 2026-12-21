@@ -422,3 +422,62 @@ class TestVisualSpatialMemory(unittest.TestCase):
             self.assertEqual(m.visual_for(('window',1),'Game'),[])
             m.clear()
             self.assertEqual(m.visual_for(('desktop',),'Game'),[])
+
+
+class TestProjectMemory(unittest.TestCase):
+    def test_workspace_isolation_and_restart(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from context_memory import ContextMemory
+        from project_memory import WorkspaceIdeas
+        with TemporaryDirectory() as td:
+            path=Path(td)/'memory-notes.json'
+            m=ContextMemory(path,history=True)
+            a=m.projects.activate('Jarvis',True)
+            ideas=WorkspaceIdeas(m.projects,a,[])
+            ideas.append('Voice design')
+            m.projects.save(a,draft='Voice plan')
+            m.record(('project',a),'task','Test voice','Verified','verified')
+            b=m.projects.activate('NIROVA',True)
+            m.projects.save(b,rows=['Launcher design'])
+            m.record(('project',b),'task','Build launcher','Verified','verified')
+            m=ContextMemory(path,history=True)
+            self.assertEqual(m.projects.current(),b)
+            self.assertEqual(m.projects.get(a),('Jarvis',['Voice design'],'Voice plan'))
+            self.assertNotIn('Voice',m.prompt(('project',b),query='design'))
+            self.assertNotIn('Launcher',m.prompt(('project',a),query='design'))
+            self.assertEqual(m.recent_task(('project',a)),'Test voice')
+            self.assertIsNone(m.recent_task(('desktop',)))
+            self.assertNotIn('Test voice',m.prompt(('desktop',)))
+            m.projects.delete(a)
+            self.assertIsNone(m.projects.get(a))
+            self.assertEqual(m.projects.tasks(a),[])
+            m.projects.leave()
+            self.assertIsNone(m.projects.current())
+
+    def test_no_history_without_consent_and_clear(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from context_memory import ContextMemory
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'memory-notes.json',history=False)
+            a=m.projects.activate('Atoll',True)
+            m.projects.save(a,rows=['New layout'])
+            m.record(('project',a),'task','Build UI','Verified','verified')
+            self.assertEqual(m.projects.tasks(a),[])
+            m.set_history(True)
+            m.record(('project',a),'task','Build UI','Verified','verified')
+            self.assertEqual(len(m.projects.tasks(a)),1)
+            m.clear()
+            self.assertEqual(m.projects.tasks(a),[])
+            self.assertEqual(m.projects.get(a)[1],['New layout'])
+            with self.assertRaises(ValueError):m.projects.save(a,draft='password: 1234')
+
+    def test_project_intent_requires_idle_and_explicit_project_mode(self):
+        from semantic_intent import parse
+        import json
+        raw=json.dumps(dict(kind='project_open',text='Jarvis',memory_ids=[]))
+        self.assertEqual(parse(raw,project_available=True),('project_open','Jarvis'))
+        self.assertEqual(parse(raw),('clarify',''))
+        self.assertEqual(parse(raw,project_available=True,active=True),('clarify',''))
+        self.assertEqual(parse(raw,project_available=True,recording=True),('clarify',''))

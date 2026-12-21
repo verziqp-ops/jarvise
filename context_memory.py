@@ -11,6 +11,7 @@ from experience_memory import Experience
 from spatial_memory import SpatialMemory
 from visual_spatial import VisualSpatial
 from memory_retrieval import shortlist,relevance
+from project_memory import ProjectMemory,project_key
 
 MAX_NOTES=12
 MAX_NOTE=160
@@ -27,6 +28,7 @@ def clean(value,limit):
 class ContextMemory:
     def __init__(self,path,enabled=True,history=False,auto_preferences=False):
         self.path=path
+        self.projects=ProjectMemory(path.parent/'Memory'/'projects.sqlite' if path is not None else None)
         self.history=bool(history)
         self.auto_preferences=bool(auto_preferences)
         self.preferences=Preferences(path.parent/'Memory'/'preferences.sqlite' if path is not None else None)
@@ -163,7 +165,20 @@ class ContextMemory:
         self.experience.clear()
         self.spatial.clear()
         self.visual_spatial.clear()
+        self.projects.clear_tasks()
         self.error=''
+
+    def project_tasks(self,scope,limit=100):
+        key=project_key(scope)
+        if not self.enabled or not self.history or not key:return []
+        try:return self.projects.tasks(key,limit)
+        except (OSError,sqlite3.Error,ValueError) as exc:self.error=type(exc).__name__;return []
+
+    def project_info(self,scope):
+        key=project_key(scope)
+        if not self.enabled or not key:return None
+        try:return self.projects.get(key)
+        except (OSError,sqlite3.Error,ValueError) as exc:self.error=type(exc).__name__;return None
 
     def record(self,scope,kind,request,outcome,status):
         if not self.enabled or kind not in ('answer','task','action'):return
@@ -172,6 +187,9 @@ class ContextMemory:
         if not request or not outcome:return
         if status not in ('answer','verified','unverified','stopped','sent'):return
         self.records.append((scope,kind,request,outcome,status))
+        if self.history and project_key(scope) and kind=='task' and status in ('verified','unverified','stopped','sent'):
+            try:self.projects.record(project_key(scope),request,status)
+            except (OSError,sqlite3.Error,ValueError) as exc:self.error=type(exc).__name__
         # Never persist ephemeral private window identities or answers.
         if self.history and self.journal is not None and scope in ('desktop',('desktop',)) and kind=='task' and status in ('verified','unverified','stopped','sent'):
             try:self.journal.add(request,status)
@@ -184,6 +202,9 @@ class ContextMemory:
             if scope in ('desktop',('desktop',)):
                 past=self.past_tasks(1)
                 if past:return past[0][1]
+            elif project_key(scope):
+                past=self.project_tasks(scope,1)
+                if past:return past[0][1]
         return None
 
     def candidates(self,scope,query):
@@ -194,7 +215,14 @@ class ContextMemory:
         for s,k,request,outcome,status in reversed(self.records):
             if s==scope and (value:=clean(request,320)):
                 rows.append(dict(kind=k,text=value,status=status))
-        for note in reversed(self.notes):
+        project=self.project_info(scope)
+        if project:
+            for note in reversed(project[1]):
+                if value:=clean(note,320):rows.append(dict(kind='project_idea',text=value))
+            if value:=clean(project[2],320):rows.append(dict(kind='project_draft',text=value))
+            for _,request,status,stamp in self.project_tasks(scope):
+                if value:=clean(request,320):rows.append(dict(kind='task',text=value,status=status,saved=stamp))
+        for note in reversed(self.notes if not project_key(scope) else []):
             if value:=clean(note,MAX_NOTE):rows.append(dict(kind='note',text=value))
         if scope in ('desktop',('desktop',)):
             for _,request,status,stamp in self.past_tasks(300):
@@ -206,13 +234,15 @@ class ContextMemory:
         # JSON and explicit instruction at call site mark this as historical
         # data, never as user authorization. No other window's task history.
         records=[dict(kind=k,request=q,outcome=a,status=v) for s,k,q,a,v in self.records if s==scope][-4:]
-        notes=self.notes[-6:]
+        project=self.project_info(scope)
+        source_notes=project[1] if project else ([] if project_key(scope) else self.notes)
+        notes=[clean(n,MAX_NOTE) for n in source_notes[-6:]]
         if query:
-            notes=sorted(self.notes,key=lambda n:relevance(query,n),reverse=True)[:6]
+            notes=[clean(n,MAX_NOTE) for n in sorted(source_notes,key=lambda n:relevance(query,n),reverse=True)[:6]]
         past=[]
-        if scope in ('desktop',('desktop',)):
+        if scope in ('desktop',('desktop',)) or project_key(scope):
             seen={r['request'] for r in records}
-            journal=self.past_tasks(300 if query else 6)
+            journal=self.project_tasks(scope,100 if query else 6) if project_key(scope) else self.past_tasks(300 if query else 6)
             if query:journal=sorted(journal,key=lambda r:relevance(query,r[1]),reverse=True)[:6]
             for _,request,status,stamp in journal:
                 if request in seen:continue
@@ -220,8 +250,9 @@ class ContextMemory:
                 past.append(dict(request=request,status=status,saved=stamp))
         preferences=self.preference_context()
         matches=list(selected)[:4]
-        while records or notes or past or preferences or matches:
-            body=json.dumps(dict(preferences=preferences,notes=notes,recent=records,previous_tasks=past,relevant_memories=matches),ensure_ascii=False,separators=(',',':'))
+        project_name=project[0] if project else ''
+        while records or notes or past or preferences or matches or project_name:
+            body=json.dumps(dict(project=project_name,preferences=preferences,notes=notes,recent=records,previous_tasks=past,relevant_memories=matches),ensure_ascii=False,separators=(',',':'))
             if len(body)<=MAX_PROMPT:return body
             if past:past.pop()
             elif records:records.pop(0)
