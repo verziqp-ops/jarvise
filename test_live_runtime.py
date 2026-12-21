@@ -668,3 +668,38 @@ class TestWorldModel(unittest.TestCase):
         self.assertFalse(w.observe(rev,[dict(name='Open',type='ControlType.Button',point=(1,1))],'',b))
         self.assertFalse(w.frame_stable)
         self.assertEqual(w.controls,())
+
+
+class TestSystemMonitor(unittest.TestCase):
+    def test_relevance_and_stale_snapshot(self):
+        from system_monitor import Snapshot,Process,compact
+        import json
+        rows=(Process(1,'explorer.exe',100,2,1,0),Process(2,'blender.exe',500,3,2,1))
+        snap=Snapshot(10,rows,20,55,1000,1,3)
+        result=json.loads(compact(snap,'blender',now=11))
+        self.assertEqual(result['process_count'],2)
+        self.assertEqual(result['sampled_processes'][0]['name'],'blender.exe')
+        self.assertNotIn('pid',result['sampled_processes'][0])
+        self.assertEqual(compact(snap,'blender',now=30),'')
+        self.assertEqual(compact(None,'',now=11),'')
+
+    def test_hint_is_bounded_but_inventory_complete(self):
+        from system_monitor import Snapshot,Process,compact
+        import json
+        rows=tuple(Process(i,'app'+str(i)+'.exe',10,None,0,0) for i in range(350))
+        snap=Snapshot(10,rows,None,30,4000,None,0)
+        hint=compact(snap,'app300',now=10)
+        result=json.loads(hint)
+        self.assertEqual(result['process_count'],350)
+        self.assertEqual(result['sampled_processes'][0]['name'],'app300.exe')
+        self.assertLessEqual(len(hint),1300)
+        self.assertEqual(len(snap.processes),350)
+
+    def test_stop_discards_snapshot(self):
+        from system_monitor import SystemMonitor,Snapshot
+        import time
+        m=SystemMonitor()
+        m.latest=Snapshot(time.monotonic(),(),None,None,None,None,None)
+        self.assertIsNotNone(m.snapshot())
+        m.stop()
+        self.assertIsNone(m.snapshot())
