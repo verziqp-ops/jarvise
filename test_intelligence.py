@@ -272,3 +272,29 @@ class TestFusion(unittest.TestCase):
             self.assertIsNone(v.candidate(im,'Search',Event()))
             self.assertIsNone(v.candidate(im,'Search',Event()))
             self.assertEqual(post.call_count,2)
+
+@unittest.skipUnless(os.name=='nt' and os.environ.get('GITHUB_ACTIONS')=='true','Windows Edge integration')
+class ChatDraftIntegration(unittest.TestCase):
+    def test_fill_existing_chat_then_send_separately(self):
+        from chat_window import ChatWindow
+        html="""<a href="/c/abc-123">Coins</a>
+        <div id="prompt-textarea" contenteditable="true"></div>
+        <button data-testid="send-button" onclick="document.querySelector('div').innerText='SENT'">Send</button>"""
+        class Fixture(ChatWindow):
+            def open_context(self,browser):
+                context=super().open_context(browser)
+                context.route("https://chatgpt.com/**",lambda route:route.fulfill(content_type='text/html',body=html))
+                return context
+        with TemporaryDirectory() as folder:
+            window=Fixture(folder)
+            cancel=threading.Event()
+            try:
+                window.call('open','',cancel)
+                window.call('select','Coins',cancel)
+                window.call('fill','Жовті монети',cancel)
+                window.call('fill','Сині кристали',cancel)
+                window.call('send','',cancel)
+                with self.assertRaises(ValueError):window.call('send','',cancel)
+            finally:
+                window.jobs.put(('close','',None,None))
+                window.thread.join(15)
