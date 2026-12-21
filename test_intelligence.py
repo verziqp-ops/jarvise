@@ -154,6 +154,7 @@ class Guardrails(unittest.TestCase):
         ui=SimpleNamespace(preview=False,status_at=float('inf'),listen=Mock(),abort=Mock(),
             hotkeys=set(),busy=False,stream=None,agent=None,pending=None,repeat_action=None,
             replacement=None,screen_feed=None,paused_goal=object(),authorizing=True,dreaming=Mock())
+        ui.poll_hotkeys=Freefall.poll_hotkeys.__get__(ui)
         with patch.dict('sys.modules',win32api=api):
             Freefall.tick(ui)
             Freefall.tick(ui)
