@@ -449,6 +449,16 @@ class Freefall(Panel):
 
     def handle_ideas(self,text):
         import re
+        words=' '.join(text.casefold().strip(' .,!?').split())
+        if words in ('відкрий чат гпт','відкрий chatgpt','открой чат гпт','open chatgpt'):
+            self.chat_action('open')
+            return True
+        if words in ('відправляй','надсилай','надішли чернетку','отправь черновик','send the draft') and getattr(self,'chat_window',None):
+            self.chat_action('send')
+            return True
+        if words in ('встав промпт','встав ідеї в цей чат','вставь промпт','paste the draft'):
+            self.share_ideas(prompt=bool(self.idea_prompt))
+            return True
         cmd=idea_session.action(text)
         cue=re.match(r"^(?:(?:ну|короче|коротше|слухай|джарвіс)[,\s]+)*(?:зап[ао]м['’ʼ]?ятовуй|запом[ия]товуй|запоминай|записуй|записывай)(?=$|[\s,:.!])[, :]*",text.strip(),re.I)
         if cue and not cmd and not self.idea_recording and self.idea_idle():
@@ -530,19 +540,17 @@ class Freefall(Panel):
         if not text:return
         self.idea_recording=False
         self.idea_labels()
-        # External handoff requires an explicit review; no auto-submit,
-        # no scraping or reading of the user's ChatGPT account.
-        from PySide6.QtWidgets import QInputDialog
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        self.authorizing=True
-        try:
-            reviewed,ok=QInputDialog.getMultiLineText(self,'ChatGPT',self.t('Перевір текст. OK — копіювати та відкрити ChatGPT. Встав і надішли самостійно.','Проверь текст. OK — копировать и открыть ChatGPT. Вставь и отправь самостоятельно.'),text)
-        finally:self.authorizing=False
-        if not ok or not reviewed.strip() or len(reviewed)>10000:return
-        QApplication.clipboard().setText(reviewed)
-        opened=QDesktopServices.openUrl(QUrl('https://chatgpt.com/'))
-        self.say(self.t('Текст скопійовано. Встав у чат через Ctrl+V і надішли.','Текст скопирован. Вставь в чат через Ctrl+V и отправь.') if opened else self.t('Текст скопійовано. Відкрий chatgpt.com вручну.','Текст скопирован. Открой chatgpt.com вручную.'))
+        self.chat_action('fill',text)
+
+    def chat_action(self,command,text=''):
+        if not self.idea_idle():return
+        if not getattr(self,'chat_window',None):
+            if command=='send':
+                self.say(self.t('Спочатку підготуй чернетку.','Сначала подготовь черновик.'))
+                return
+            from chat_window import ChatWindow
+            self.chat_window=ChatWindow(brain.HOME/'ChatBrowser')
+        self.work('chat_action',lambda token:self.chat_window.call(command,text,token))
 
     def change_routine_mode(self,on):
         self.routine_labels()
@@ -1428,6 +1436,7 @@ class Freefall(Panel):
                         self.plan_unknown_text=text
                         self.plan_unknown.show()
                     else:self.say(self.t('Уточни, що саме зробити або про що запитуєш.','Уточни, что именно сделать или о чём спрашиваешь.'))
+            elif kind=='chat_action':self.say(result)
             elif kind=='idea_revision':
                 before,raw=result
                 if not self.idea_recording or before!=tuple(self.ideas.rows):return
@@ -1990,6 +1999,7 @@ class Freefall(Panel):
 
     def closeEvent(self,event):
         self.closed.set()
+        if getattr(self,'chat_window',None):self.chat_window.jobs.put(('close','',None,None))
         self.abort()
         self.cursor.close()
         event.accept()
