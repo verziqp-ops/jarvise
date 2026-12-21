@@ -903,3 +903,32 @@ class TestSelfHealing(unittest.TestCase):
             h.begin(w,steps,[('click',(10,10),'no_visible_change')] if steps else [])
         self.assertIn('do not assume failure or completion',h.hint())
         self.assertEqual(h.stagnant,2)
+
+
+class TestRustCore(unittest.TestCase):
+    def test_native_parity_and_fallback(self):
+        from unittest.mock import patch
+        from PIL import Image, ImageDraw
+        from adaptive_vision import AdaptiveVision
+        from rust_core import library_path,load_core,tile_counts
+        import os
+        before=Image.new('RGB',(320,180),(10,20,30))
+        after=before.copy()
+        draw=ImageDraw.Draw(after)
+        draw.rectangle((35,5,85,55),fill=(10,45,30))
+        draw.rectangle((280,150,319,179),fill=(34,20,30))
+        with patch('adaptive_vision.tile_counts',return_value=None):
+            reference=AdaptiveVision()
+            reference.update(before)
+            reference.update(after)
+        actual=AdaptiveVision()
+        actual.update(before)
+        actual.update(after)
+        self.assertEqual(actual.hint(),reference.hint())
+        if os.name=='nt' and library_path().is_file():
+            self.assertIsNotNone(load_core(),'Packaged Rust library failed to load')
+            counts=tile_counts(before,after)
+            self.assertIsNotNone(counts)
+            self.assertEqual(sum(counts),51*51)
+        with patch('rust_core.load_core',return_value=None):
+            self.assertIsNone(tile_counts(before,after))

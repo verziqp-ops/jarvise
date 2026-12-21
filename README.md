@@ -268,3 +268,7 @@ Primary desktop tasks can now search for named files and photos through the focu
 ### Self-Healing Engine · phase 1
 
 The planner maintains a bounded per-task recovery ledger keyed by observed scene, focus and controls. Failed proposals are hashed and rejected after two attempts on the same evidence; changed observations reset the ledger. Repeated read-only waits on an unchanged scene are capped, while posted inputs without visible changes are treated as uncertain, not failed. Failure-specific guidance helps the model choose a different visible route. A transient read-only visual inference error can be retried once; there is no automatic replay of an already posted input. Existing approval, cancellation, scope and verification gates are unchanged. New failure categories feed opt-in experience memory. This is bounded recovery, not guaranteed task completion or arbitrary software repair.
+
+### Rust Core · phase 1
+
+A dependency-free Rust cdylib implements the RGB frame-change tile counter used by Adaptive Vision. Python loads only the adjacent packaged DLL with an ABI version check, fixed buffer lengths and bounded results; the existing Pillow implementation remains the fallback. Native unit tests and Python/native parity tests run in Windows CI, and the DLL is included in the existing E-drive installation payload. No extra process, model, network, disk history, or change to the input approval path. This migrates one compute kernel, not the full capture or action engine. End-to-end speed and memory improvements must still be measured.

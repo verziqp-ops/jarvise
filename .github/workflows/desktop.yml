@@ -29,8 +29,16 @@ jobs:
           cache: false
       - name: Install build tools
         run: python -m pip install -r requirements.txt
+      - name: Test Jarvis Rust core
+        run: cargo test --manifest-path rust_core/Cargo.toml --locked
+      - name: Build native module for parity tests
+        shell: pwsh
+        run: |
+          cargo build --manifest-path rust_core/Cargo.toml --locked --release --target-dir rust-out
+          if ($LASTEXITCODE) { throw 'Rust build failed' }
+          Copy-Item rust-out/release/jarvis_core.dll jarvis_core.dll
       - name: Compile desktop sources before packaging
-        run: python -m compileall -q -x '(^|[\\/])original([\\/]|$)' app.py listener.py brain.py planner.py session.py recovery.py live_runtime.py semantic_intent.py context_memory.py memory_store.py preference_memory.py memory_retrieval.py experience_memory.py spatial_memory.py visual_spatial.py knowledge_engine.py project_memory.py dreaming.py smart_forgetting.py realtime_intelligence.py world_model.py system_monitor.py duplex_live.py predictive_planner.py adaptive_vision.py
+        run: python -m compileall -q -x '(^|[\\/])original([\\/]|$)' app.py listener.py brain.py planner.py session.py recovery.py live_runtime.py semantic_intent.py context_memory.py memory_store.py preference_memory.py memory_retrieval.py experience_memory.py spatial_memory.py visual_spatial.py knowledge_engine.py project_memory.py dreaming.py smart_forgetting.py realtime_intelligence.py world_model.py system_monitor.py duplex_live.py predictive_planner.py adaptive_vision.py rust_core.py
       - name: Check voice routing and two-window isolation
         id: tests
         run: python -m unittest -v test_desktop test_session test_live_runtime test_intelligence
@@ -51,6 +59,7 @@ jobs:
             if (Test-Path 'E:\Freefall\error.txt') { Get-Content 'E:\Freefall\error.txt' }
             if ($p.ExitCode -ne 0 -or !(Test-Path 'E:\Freefall\selftest.png')) { throw "Desktop test failed $($p.ExitCode)" }
             $engine = (Get-ChildItem 'E:\Freefall\App-*' -Directory)[0].FullName
+            if (!(Test-Path "$engine\jarvis_core.dll")) { throw "Missing Jarvis Rust module" }
             & "$engine\speech\whisper-cli.exe" --help
             if ($LASTEXITCODE) {throw "Whisper failed"}
             & "$engine\llama\llama-server.exe" --version

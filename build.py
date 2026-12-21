@@ -45,6 +45,7 @@ def fetch(name):
 from patch_realtime import apply as patch_live
 patch_live("original/clients/core/src/runner.rs")
 subprocess.run(["cargo","build","--manifest-path","original/clients/Cargo.toml","--locked","-p","freefall-windows","--bin","freefall-windows","--release","--target-dir","rust-out"],check=True)
+subprocess.run(["cargo","build","--manifest-path","rust_core/Cargo.toml","--locked","--release","--target-dir","rust-out"],check=True)
 Path("deps").mkdir(exist_ok=True)
 with ThreadPoolExecutor(3) as pool:
     list(pool.map(fetch,assets))
@@ -63,5 +64,6 @@ with zipfile.ZipFile("payload.zip","w",compression=zipfile.ZIP_DEFLATED,compress
     payload.write('deps/small.bin','speech/small.bin',compress_type=zipfile.ZIP_STORED)
     payload.write('freefall/LICENSE','LICENSE-Freefall.txt')
     payload.write('rust-out/release/freefall-windows.exe','freefall-windows.exe')
+    payload.write('rust-out/release/jarvis_core.dll','jarvis_core.dll')
     payload.write('NOTICE.md')
 subprocess.run(["go","build","-trimpath","-ldflags=-s -w -H windowsgui","-o","dist/Freefall.exe","launcher.go"],check=True)

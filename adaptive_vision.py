@@ -5,6 +5,7 @@ never become action coordinates or replace fresh target verification.
 import json
 from PIL import Image,ImageChops
 from freefall.capture import downscale,encode_jpeg
+from rust_core import tile_counts
 
 GRID=(8,6)
 SAMPLE=(320,180)
@@ -24,18 +25,21 @@ class AdaptiveVision:
         if reset or self.previous is None or self.size!=image.size:
             self.scene='new_scene'
         else:
-            diff=ImageChops.difference(self.previous,small)
+            native=tile_counts(self.previous,small)
+            diff=ImageChops.difference(self.previous,small) if native is None else None
             tiles=[]
             cols,rows=GRID
             w,h=SAMPLE
             for y in range(rows):
                 for x in range(cols):
                     box=(x*w//cols,y*h//rows,(x+1)*w//cols,(y+1)*h//rows)
-                    tile=diff.crop(box)
-                    # Max channel difference preserves changes in coloured UI.
-                    r,g,b=tile.split()
-                    hist=ImageChops.lighter(ImageChops.lighter(r,g),b).histogram()
-                    fraction=sum(hist[25:])/(tile.width*tile.height)
+                    if native is not None:
+                        fraction=native[y*cols+x]/((box[2]-box[0])*(box[3]-box[1]))
+                    else:
+                        tile=diff.crop(box)
+                        r,g,b=tile.split()
+                        hist=ImageChops.lighter(ImageChops.lighter(r,g),b).histogram()
+                        fraction=sum(hist[25:])/(tile.width*tile.height)
                     if fraction>=.015:
                         tiles.append((fraction,x,y))
             self.scene='local_changes' if tiles else 'mostly_unchanged'

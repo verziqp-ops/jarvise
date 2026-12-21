@@ -9,3 +9,7 @@ payload.zip
 *.wav
 *.bin
 *.exe
+
+/rust_core/target/
+/rust-out/
+/jarvis_core.dll
