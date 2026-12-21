@@ -450,6 +450,15 @@ class Freefall(Panel):
     def handle_ideas(self,text):
         import re
         words=' '.join(text.casefold().strip(' .,!?').split())
+        if words in ('запиши мої ідеї в блокнот','запиши ідеї в блокнот','напиши мої ідеї в блокнот','запиши идеи в блокнот'):
+            if self.idea_idle():
+                from notepad_notes import save_notes
+                notes=self.ideas.text()
+                self.work('chat_action',lambda token:save_notes(brain.HOME,notes))
+            return True
+        if words in ('перенеси з блокнота в цей чат','встав з блокнота в чат','встав з блокнота','вставь из блокнота'):
+            if self.idea_idle():self.chat_action('from_notepad')
+            return True
         select=re.fullmatch(r'(?:вибери чат|відкрий чат з назвою|выбери чат|select chat)\s+[«"]?(.+?)[»"]?',text.strip(),re.I)
         if select and getattr(self,'chat_window',None):
             self.chat_action('select',select[1].strip())
@@ -547,7 +556,12 @@ class Freefall(Panel):
                 return
             from chat_window import ChatWindow
             self.chat_window=ChatWindow(brain.HOME/'ChatBrowser')
-        self.work('chat_action',lambda token:self.chat_window.call(command,text,token))
+        def run(token):
+            if command=='from_notepad':
+                from notepad_notes import read_notes
+                return self.chat_window.call('fill',read_notes(),token)
+            return self.chat_window.call(command,text,token)
+        self.work('chat_action',run)
 
     def change_routine_mode(self,on):
         self.routine_labels()
