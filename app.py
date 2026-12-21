@@ -506,6 +506,20 @@ class Freefall(Panel):
         if self.bot.ready() and self.idea_idle():
             previous=tuple(self.ideas.rows)
             lang=self.lang()
+            # An explicit retraction constrains the edit. The model still interprets the new idea.
+            retraction=re.search(r"(?:забудь|забудьмо|прибери|удали|убери|забери)\s+(?:останн(?:є|ю ідею)|последн(?:ее|юю идею))\b",text,re.I)
+            alternative=re.search(r"(?:краще|ліпше|лучше|замість цього|вместо этого)\s+(.+)",text[retraction.end():],re.I) if retraction else None
+            if previous and retraction and alternative:
+                desired=alternative[1].strip(' ,.!')
+                if not desired:return True
+                try:self.ideas.replace([*previous[:-1],desired])
+                except (OSError,ValueError):
+                    self.say(self.t('Не вдалося оновити ідею.','Не удалось обновить идею.'))
+                    return True
+                self.idea_prompt=''
+                self.idea_labels()
+                self.say(self.ideas.text())
+                return True
             request=json.dumps({'last_idea':previous[-1] if previous else None,'utterance':text},ensure_ascii=False)
             self.idea_interpreting=True
             self.work('idea_revision',lambda token:(previous,self.bot.ask(request,lang,None,'notebook',token)))
