@@ -2644,7 +2644,20 @@ class Freefall(Panel):
             else:
                 motion='click' if op in ('click','double') else 'scroll'
                 n={'click':1,'double':2,'down':-3,'up':3}[op]
-                if self.bound:self.bound.mouse(motion,n,target)
+                shell_role=None
+                if kind=='task' and op=='click' and self.agent and (self.bound is None or isinstance(self.bound,background.ScreenCursor)):
+                    shell_role=drafts.shell_button_role(target,p,self.desktop,self.agent.cancel)
+                if shell_role:
+                    sent=getattr(self.agent,'shell_buttons_sent',set())
+                    if shell_role in sent:
+                        raise ValueError('Windows shell button already invoked in this task; not toggling it again')
+                    # Record before the call: a timed-out invocation may have
+                    # already reached Windows, so never retry or send a click.
+                    sent.add(shell_role)
+                    self.agent.shell_buttons_sent=sent
+                    if drafts.shell_button_role(target,p,self.desktop,self.agent.cancel,expected=shell_role)!=shell_role:
+                        raise ValueError('Windows shell invocation unverified; no duplicate input')
+                elif self.bound:self.bound.mouse(motion,n,target)
                 else:self.desktop.mouse(motion,n,p,target)
             reference=self.shot
             self.shot=None

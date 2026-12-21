@@ -942,3 +942,28 @@ class TestAutomationLevels(unittest.TestCase):
         self.assertFalse(drafts.navigation_goal_text('знайди файл photo.png','explorer_search','other.png'))
         self.assertFalse(drafts.navigation_goal_text('знайди файл script.ps1','explorer_search','script.ps1'))
         self.assertEqual(drafts.automation_level(99),1)
+
+
+class TestShellAutomation(unittest.TestCase):
+    def test_start_button_uses_actual_provider_not_model_caption(self):
+        import drafts
+        from unittest.mock import Mock,patch
+        from threading import Event
+        target=(10,20)
+        with patch('drafts.shell_button_role',return_value='start') as probe:
+            self.assertTrue(drafts.search_button(target,(50,60),'Windows logo',Mock(),Event()))
+            probe.assert_called_once()
+        with patch('drafts.shell_button_role',return_value=None):
+            self.assertFalse(drafts.search_button(target,(50,60),'Start',Mock(),Event()))
+
+    def test_shell_requires_real_taskbar_identity(self):
+        import drafts
+        from unittest.mock import Mock,patch
+        from threading import Event
+        desktop=Mock()
+        desktop.win.FindWindow.return_value=100
+        desktop.win.GetAncestor.return_value=999
+        desktop.target.return_value=(10,20)
+        with patch.dict('sys.modules',win32process=Mock()),patch('uia_read.shell_button') as invoke:
+            self.assertIsNone(drafts.shell_button_role((10,20),(50,60),desktop,Event(),expected='start'))
+            invoke.assert_not_called()

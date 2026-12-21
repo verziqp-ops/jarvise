@@ -300,3 +300,7 @@ The existing default-on routine mode now applies to verified whole-screen virtua
 ### Automation level slider
 
 The routine automation master switch has a persisted 0–2 level: manual, routine, or maximum verified navigation (default for new setting). At maximum, a verified focused browser address field can receive the exact known public destination of an explicit open goal, and Explorer can receive the exact literal requested file query. Virtual navigation Enter additionally requires the existing verified text and same-field grant; primary-cursor Enter still requires review. Unknown targets, risky operations, repeats, external form submissions and arbitrary drag remain subject to review at every level. The selected level is rechecked before automatic input, along with existing cancellation and stale-target checks. No unrestricted mode is introduced.
+
+### Verified Windows taskbar buttons
+
+Start and Search auto-approval no longer depends on the model's exact caption or a narrow center tolerance. The real Explorer taskbar identity and the visible UI Automation button at the selected point must support InvokePattern. The same predicate is checked before invoking the button instead of posting virtual mouse messages. A shell button is invoked at most once per task; uncertain invocation results never trigger another click. Other controls retain existing verification and approval rules. Actual Windows provider compatibility remains to be tested interactively.

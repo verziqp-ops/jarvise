@@ -60,30 +60,30 @@ def editor_step(op,child,text,bound,cancelled):
         return text in ('left','right','up','down','home','end') and bound.focused_edit()[0]==child
     return bound.child()==child
 
+def shell_button_role(target,point,desktop,cancelled,expected=''):
+    """Verify native taskbar identity and a real UIA InvokePattern button."""
+    if point is None or cancelled.is_set():return None
+    try:
+        from pathlib import PureWindowsPath
+        from background import Bound
+        from native_client import executable_path
+        from uia_read import shell_button
+        import win32process
+        g=desktop.win
+        hwnd,pid=target
+        taskbar=g.FindWindow('Shell_TrayWnd',None)
+        if not taskbar or g.GetAncestor(hwnd,2)!=taskbar or desktop.target(point)!=target:return None
+        tid,actual_pid=win32process.GetWindowThreadProcessId(taskbar)
+        if actual_pid!=pid:return None
+        root=PureWindowsPath(os.environ.get('SystemRoot',r'C:\Windows'))
+        if PureWindowsPath(executable_path(Bound((taskbar,pid,tid))))!=root/'explorer.exe':return None
+        if cancelled.is_set() or desktop.target(point)!=target:return None
+        return shell_button(taskbar,pid,point,cancelled,expected)
+    except Exception:return None
+
 def search_button(target,point,label,desktop,cancelled):
-    """Require the actual taskbar, Explorer process and a fresh UIA Search button.
-    Search results, Start menus, web controls and arbitrary labels are excluded."""
-    if point is None or not label:return False
-    from pathlib import PureWindowsPath
-    from background import Bound
-    from native_client import executable_path
-    from uia_read import inspect_window,normalize_label
-    import win32process
-    g=desktop.win
-    hwnd,pid=target
-    taskbar=g.FindWindow('Shell_TrayWnd',None)
-    if not taskbar or g.GetAncestor(hwnd,2)!=taskbar or desktop.target(point)!=target:return False
-    tid,actual_pid=win32process.GetWindowThreadProcessId(taskbar)
-    if actual_pid!=pid:return False
-    root=PureWindowsPath(os.environ.get('SystemRoot',r'C:\Windows'))
-    if PureWindowsPath(executable_path(Bound((taskbar,pid,tid))))!=root/'explorer.exe':return False
-    names={'search','search button','пошук','кнопка пошуку','поиск','кнопка поиска','start','start button','пуск','кнопка пуск'}
-    name=normalize_label(label)
-    if name not in names:return False
-    rows=inspect_window(taskbar,pid,(0,0),desktop.size,cancelled,timeout=1.5)
-    hits=[r for r in rows if r.get('type')=='ControlType.Button' and normalize_label(r['name'])==name]
-    return (not cancelled.is_set() and len(hits)==1 and
-            max(abs(a-b) for a,b in zip(hits[0]['point'],point))<=8 and desktop.target(point)==target)
+    # Do not require an exact model-generated caption or center pixel.
+    return shell_button_role(target,point,desktop,cancelled) in ('start','search')
 
 def start_search_field(target,point,label,desktop,cancelled):
     """Only the named, visible search box of the real Windows shell."""

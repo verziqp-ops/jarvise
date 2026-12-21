@@ -291,3 +291,64 @@ if ($v.Current.Value -cne $value) {exit 1}
             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         return not cancel.is_set() and result.returncode==0 and result.stdout.strip()==b'verified'
     except (OSError,ValueError,subprocess.SubprocessError):return False
+
+
+# Only the actual Windows taskbar's Start/Search buttons. Read and invoke use
+# the same narrow predicate; model labels are not evidence or permissions.
+SHELL_BUTTON_SCRIPT=r'''
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class JarvisShellCheck {
+ [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);
+}
+"@
+$root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new(HANDLE))
+if ($null -eq $root -or $root.Current.ProcessId -ne PIDNUM) {exit 1}
+$pos=[System.Windows.Point]::new(CENTERX,CENTERY)
+$el=[System.Windows.Automation.AutomationElement]::FromPoint($pos)
+$walker=[System.Windows.Automation.TreeWalker]::RawViewWalker
+$button=$null
+$role=''
+$inside=$false
+for ($i=0; $i -lt 18 -and $null -ne $el; $i++) {
+    $p=$el.Current
+    if ($p.ProcessId -ne PIDNUM) {exit 1}
+    if ([System.Windows.Automation.Automation]::Compare($el,$root)) {$inside=$true;break}
+    if ($null -eq $button -and $p.IsEnabled -and -not $p.IsOffscreen -and -not $p.IsPassword -and $p.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $p.BoundingRectangle.Contains($pos)) {
+        $name=([string]$p.Name).Trim().ToLowerInvariant()
+        $id=([string]$p.AutomationId).ToLowerInvariant()
+        if ($id -eq 'startbutton' -or $name -in @('start','start button','пуск','кнопка пуск','початок','кнопка початок','старт')) {$role='start';$button=$el}
+        elseif ($id -eq 'searchbutton' -or $name -in @('search','search button','пошук','кнопка пошуку','поиск','кнопка поиска')) {$role='search';$button=$el}
+    }
+    $el=$walker.GetParent($el)
+}
+if (-not $inside -or $null -eq $button) {exit 1}
+$pattern=$null
+if (-not $button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)) {exit 1}
+if ([JarvisShellCheck]::GetAsyncKeyState(27) -band 0x8000) {exit 1}
+if ('EXPECTEDROLE' -ne '') {
+    if ($role -ne 'EXPECTEDROLE') {exit 1}
+    $pattern.Invoke()
+}
+[Console]::Write($role)
+'''
+
+def shell_button(hwnd,pid,point,cancel,expected=''):
+    if os.name!='nt' or cancel.is_set() or expected not in ('','start','search'):return None
+    if any(type(v) is not int or v<=0 for v in (hwnd,pid)):return None
+    if len(point)!=2 or any(type(v) is not int or not 0<=v<=32767 for v in point):return None
+    import base64
+    script=SHELL_BUTTON_SCRIPT
+    for k,v in {'HANDLE':hwnd,'PIDNUM':pid,'CENTERX':point[0],'CENTERY':point[1],'EXPECTEDROLE':expected}.items():script=script.replace(k,str(v))
+    encoded=base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+    exe=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'/'WindowsPowerShell'/'v1.0'/'powershell.exe'
+    try:
+        result=subprocess.run([str(exe),'-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',encoded],
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        role=result.stdout.decode('ascii').strip()
+        if not cancel.is_set() and result.returncode==0 and role in ('start','search'):return role
+    except (OSError,ValueError,subprocess.SubprocessError):pass
+    return None
