@@ -88,6 +88,8 @@ class WindowsIntegration(unittest.TestCase):
                 buf=ctypes.create_unicode_buffer(200)
                 gui.SendMessage(edit,0x000D,len(buf),ctypes.addressof(buf))
                 self.assertEqual(buf.value.replace('\r\n','\n'),'Привіт\nWindows')
+                from notepad_notes import read_notes
+                self.assertEqual(read_notes().replace('\r\n','\n'),'Привіт\nWindows')
                 gui.SendMessage(edit,0x00C5,1,0)  # EM_LIMITTEXT
                 with self.assertRaisesRegex(ValueError,'would exceed editor text limit'):
                     target.typing('additional text',threading.Event(),edit)
@@ -293,6 +295,10 @@ class ChatDraftIntegration(unittest.TestCase):
                 window.call('select','Coins',cancel)
                 window.call('fill','Жовті монети',cancel)
                 window.call('fill','Сині кристали',cancel)
+                previous=window.call('read','',cancel)
+                self.assertEqual(previous[1],'Сині кристали')
+                window.call('rewrite',(previous,'Підготуй гру із синіми кристалами'),cancel)
+                with self.assertRaises(ValueError):window.call('rewrite',(previous,'застаріла правка'),cancel)
                 window.call('send','',cancel)
                 with self.assertRaises(ValueError):window.call('send','',cancel)
             finally:
