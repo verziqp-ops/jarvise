@@ -1,7 +1,7 @@
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QPropertyAnimation, QEasingCurve, QPoint
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QFont, QGuiApplication
 from grounding import physical_to_logical
-from PySide6.QtWidgets import QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QComboBox, QStackedWidget, QScrollArea
+from PySide6.QtWidgets import QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QComboBox, QStackedWidget, QScrollArea, QSlider
 import math
 import os
 
@@ -235,6 +235,14 @@ class Panel(QWidget):
         self.routine_mode=button('Routine automation','mode')
         self.routine_mode.setCheckable(True)
         self.home.addWidget(self.routine_mode)
+        self.risk_note=label('info')
+        self.risk_slider=QSlider(Qt.Horizontal)
+        self.risk_slider.setRange(0,2)
+        self.risk_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.risk_slider.setTickInterval(1)
+        self.risk_slider.setAccessibleName('Automation level')
+        self.home.addWidget(self.risk_note)
+        self.home.addWidget(self.risk_slider)
         self.realtime_mode=button('Realtime Live · Gemini (online)','mode')
         self.home.addWidget(self.realtime_mode)
         self.live_mode=button('LIVE','mode')

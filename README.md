@@ -296,3 +296,7 @@ A positively recognized single explicit open request is routed to reviewed visua
 ### Routine automation for the virtual cursor
 
 The existing default-on routine mode now applies to verified whole-screen virtual Windows Search clicks, literal search terms matching an explicit supported ordinary app goal, positively identified app-typed results from the real Windows Search host, and supported classic Notepad controls. Unknown results or unsupported UIA providers remain manual; no automatic web submission, deletion, arbitrary drag, system change or repeat approval. Existing stale-target, cancellation, speech interlock and scope checks remain active. This is a targeted reduction in prompts, not unrestricted autonomous input. Interactive Windows compatibility still needs testing.
+
+### Automation level slider
+
+The routine automation master switch has a persisted 0–2 level: manual, routine, or maximum verified navigation (default for new setting). At maximum, a verified focused browser address field can receive the exact known public destination of an explicit open goal, and Explorer can receive the exact literal requested file query. Virtual navigation Enter additionally requires the existing verified text and same-field grant; primary-cursor Enter still requires review. Unknown targets, risky operations, repeats, external form submissions and arbitrary drag remain subject to review at every level. The selected level is rechecked before automatic input, along with existing cancellation and stale-target checks. No unrestricted mode is introduced.

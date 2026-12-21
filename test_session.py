@@ -901,3 +901,44 @@ class TestVirtualRoutineApproval(unittest.TestCase):
         self.assertIn('calculator',drafts.ordinary_open_names('відкрий калькулятор'))
         for text in ('Як відкрити калькулятор?', 'не відкрий калькулятор','відкрий щось','відкрий калькулятор і видали файл'):
             self.assertFalse(drafts.ordinary_open_names(text))
+
+
+class TestAutomationLevels(unittest.TestCase):
+    def test_levels_and_navigation_grant(self):
+        from unittest.mock import Mock
+        from threading import Event
+        from background import ScreenCursor
+        import drafts
+        d=Mock()
+        d.size=(800,600)
+        c=ScreenCursor(d)
+        target=('browser',1,2,3,(4,))
+        point=(10,10)
+        c.focused_edit=Mock(return_value=(target,point))
+        def allowed(op,text,level,goal='відкрий Google',grant=None):
+            return drafts.routine_step(op,'task',target,text,c,d,Event(),point=point,goal=goal,level=level,navigation_target=grant)
+        self.assertFalse(allowed('type','https://www.google.com/',0))
+        self.assertFalse(allowed('type','https://www.google.com/',1))
+        self.assertTrue(allowed('type','https://www.google.com/',2))
+        self.assertFalse(allowed('type','https://example.com/',2))
+        self.assertFalse(allowed('type','javascript:alert(1)',2))
+        self.assertFalse(allowed('type','https://www.google.com/',2,'як відкрити Google?'))
+        c.nav_value=(target,'https://www.google.com/')
+        self.assertFalse(allowed('enter',None,2))
+        self.assertTrue(allowed('enter',None,2,grant=target))
+        c.nav_value=(target,'https://example.com/')
+        self.assertFalse(allowed('enter',None,2,grant=target))
+        self.assertFalse(allowed('drag',(100,100),2))
+
+    def test_manual_level_and_literal_file_search(self):
+        from unittest.mock import Mock
+        from threading import Event
+        import drafts
+        d=Mock()
+        target=('search',1,2,3,(4,))
+        d.focused_edit.return_value=(target,(10,10))
+        self.assertFalse(drafts.routine_step('type','task',target,'Calculator',None,d,Event(),level=0))
+        self.assertTrue(drafts.navigation_goal_text('знайди файл photo.png','explorer_search','photo.png'))
+        self.assertFalse(drafts.navigation_goal_text('знайди файл photo.png','explorer_search','other.png'))
+        self.assertFalse(drafts.navigation_goal_text('знайди файл script.ps1','explorer_search','script.ps1'))
+        self.assertEqual(drafts.automation_level(99),1)

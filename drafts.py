@@ -153,12 +153,32 @@ def ordinary_search_result(target,point,label,desktop,cancelled,goal):
         max(abs(a-b) for a,b in zip(matches[0]['point'],point))<=8 and
         desktop.target(point)==target and g.GetForegroundWindow()==root)
 
-def routine_step(op,kind,target,text,bound,desktop,cancelled,*,point=None,label='',goal='',navigation_target=None):
+def automation_level(value):
+    return value if type(value) is int and value in (0,1,2) else 1
+
+def navigation_goal_text(goal,role,text):
+    """Exact destination or literal query from the current explicit goal.
+    Never infer permission to submit a page form or an arbitrary URL."""
+    from control import parse,SITES,valid_file_query,valid_address_text,action_request,spoken_question
+    from voice_review import read_only_request
+    if not isinstance(goal,str) or not isinstance(text,str) or read_only_request(goal) or spoken_question(goal) or not action_request(goal):return False
+    if SENSITIVE.search(text):return False
+    actions=parse(goal)
+    if len(actions)!=1:return False
+    action,value=actions[0]
+    if role=='browser' and action=='open' and value in SITES:
+        return valid_address_text(text) and text.strip().casefold().rstrip('/')==SITES[value].casefold().rstrip('/')
+    if role=='explorer_search' and action=='file':
+        return bool(value and valid_file_query(text) and text.strip().casefold()==value.strip().casefold())
+    return False
+
+def routine_step(op,kind,target,text,bound,desktop,cancelled,*,point=None,label='',goal='',navigation_target=None,level=1):
     """Positive allowlist of input capabilities, not task scripts.
     Only verified ordinary editor/search operations and explicit ordinary
     application results qualify. Other launches, external submissions,
     unverified controls, deletion and system changes remain reviewed."""
-    if kind!='task' or cancelled.is_set():return False
+    level=automation_level(level)
+    if level==0 or kind!='task' or cancelled.is_set():return False
     try:
         from background import Bound,ScreenCursor
         from uia_read import normalize_label
@@ -169,6 +189,15 @@ def routine_step(op,kind,target,text,bound,desktop,cancelled,*,point=None,label=
             if op=='type' and isinstance(target,tuple) and target[0]=='search':
                 from control import valid_search_text
                 return valid_search_text(text) and focus()[0]==target and (not virtual or normalize_label(text) in ordinary_open_names(goal))
+            if level==2 and op in ('type','enter') and isinstance(target,tuple) and len(target)==5 and target[0] in ('browser','explorer_search'):
+                if point is None or focus()!=(target,point):return False
+                if op=='type':return navigation_goal_text(goal,target[0],text)
+                if target!=navigation_target:return False
+                if virtual:
+                    stored=bound.nav_value
+                    return bool(stored and stored[0]==target and navigation_goal_text(goal,target[0],stored[1]))
+                # Primary cursor has no value readback grant; require review.
+                return False
             if point is None:return False
             if op=='click' and (search_button(target,point,label,desktop,cancelled) or start_search_field(target,point,label,desktop,cancelled) or ordinary_search_result(target,point,label,desktop,cancelled,goal)):return True
             if virtual:
