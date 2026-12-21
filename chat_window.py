@@ -22,6 +22,9 @@ class ChatWindow:
             except queue.Empty:pass
         raise InterruptedError
 
+    def open_context(self,browser):
+        return browser.chromium.launch_persistent_context(str(self.folder),channel='msedge',headless=False)
+
     def _run(self):
         from playwright.sync_api import sync_playwright
         context=None
@@ -36,7 +39,7 @@ class ChatWindow:
                     if page is None or page.is_closed():
                         if command=='send':raise ValueError('Open the draft again.')
                         if context:context.close()
-                        context=browser.chromium.launch_persistent_context(str(self.folder),channel='msedge',headless=False)
+                        context=self.open_context(browser)
                         page=context.pages[0]
                         page.goto('https://chatgpt.com/',wait_until='domcontentloaded',timeout=30000)
                         pending=None
@@ -75,7 +78,14 @@ class ChatWindow:
                         if button.count()!=1 or not button.is_enabled():raise ValueError('Send unavailable.')
                         if cancel.is_set():raise InterruptedError
                         pending=None
-                        button.click(timeout=2000)
+                        clicked=button.evaluate("""(button, [url, text]) => {
+                            const field = document.querySelector('#prompt-textarea');
+                            if(location.href !== url || !field || field.innerText.trim() !== text ||
+                               button.disabled || !button.getClientRects().length) return false;
+                            button.click();
+                            return true;
+                        }""",[url,existing])
+                        if not clicked:raise ValueError('Chat or draft changed.')
                         status='Натиснуто кнопку надсилання.'
                     else:raise ValueError('Unknown request')
                     result.put((True,status))
