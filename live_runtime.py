@@ -60,4 +60,8 @@ def action_schema(capabilities):
     if len(capabilities)>3 and capabilities[3]:
         choices.append(obj('right',{'point':point,'target':{'type':'string','minLength':1,'maxLength':96}}))
         if capabilities[0]:choices.append(obj('edit_key',{'key':{'enum':['left','right','up','down','home','end','backspace'],'type':'string'}}))
+    from predictive_planner import ACTIONS,prediction_schema
+    for choice in choices:
+        if choice['properties']['action']['const'] in ACTIONS:
+            choice['properties']['lookahead']=prediction_schema()
     return {'oneOf':choices}

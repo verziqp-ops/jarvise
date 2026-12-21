@@ -740,3 +740,51 @@ class TestFullDuplexLive(unittest.TestCase):
         data=live_context(a,'Open app',True)
         self.assertEqual(data['last_observations'],[{'action':'click','evidence':'no_visible_change'}])
         self.assertTrue(data['awaiting_approval'])
+
+
+class TestPredictivePlanner(unittest.TestCase):
+    def test_schema_and_strict_lookahead(self):
+        import json
+        from predictive_planner import split_prediction
+        from planner import model_line
+        raw=json.dumps({'action':'click','point':[10,20],'target':'Search','lookahead':{'target':'Search box','when':'focus_search'}})
+        action,hint=split_prediction(raw)
+        self.assertEqual(model_line(action),'click 10 20')
+        self.assertEqual(hint.target,'Search box')
+        data=json.loads(raw)
+        data['lookahead']['point']=[1,2]
+        bad=json.dumps(data)
+        action,hint=split_prediction(bad)
+        self.assertIsNone(hint)
+        self.assertIsNone(model_line(action))
+        self.assertNotIn('lookahead',next(c for c in action_schema((True,False,True))['oneOf'] if c['properties']['action']['const']=='done')['properties'])
+
+    def test_hint_requires_new_observation_and_consumed_once(self):
+        from predictive_planner import Prediction,PredictivePlanner
+        from world_model import WorldModel,WindowState
+        a=WindowState((1,2),'app.exe')
+        w=WorldModel()
+        im=Image.new('RGB',(100,100),'white')
+        w.observe(w.frame(im,a,a),[],'',a)
+        p=PredictivePlanner()
+        p.arm(Prediction('Open','target_visible'),'goal',w,0)
+        w.observe(w.frame(im,a,a),[dict(name='Open',type='ControlType.Button',point=(5,5))],'',a)
+        self.assertIn('Open',p.take('goal',w,1,[('click',(1,1),'target_region_changed')]))
+        self.assertEqual(p.take('goal',w,1,[]),'')
+
+    def test_failed_step_duplicate_target_and_window_change_discard(self):
+        from predictive_planner import Prediction,PredictivePlanner
+        from world_model import WorldModel,WindowState
+        a,b=WindowState((1,2),'a.exe'),WindowState((2,3),'b.exe')
+        im=Image.new('RGB',(100,100),'white')
+        for mode in ('failed','duplicate','window','goal','no_input'):
+            w=WorldModel()
+            w.observe(w.frame(im,a,a),[],'',a)
+            p=PredictivePlanner()
+            p.arm(Prediction('Open','target_visible'),'goal',w,0)
+            win=b if mode=='window' else a
+            rows=[dict(name='Open',type='ControlType.Button',point=(5,5))]
+            if mode=='duplicate':rows.append(dict(name='Open',type='ControlType.Button',point=(15,15)))
+            w.observe(w.frame(im,win,win),rows,'',win)
+            evidence='no_visible_change' if mode=='failed' else 'target_region_changed'
+            self.assertEqual(p.take('changed goal' if mode=='goal' else 'goal',w,0 if mode=='no_input' else 1,[('click',(1,1),evidence)]),'')
