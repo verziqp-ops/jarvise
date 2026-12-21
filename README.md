@@ -272,3 +272,7 @@ The planner maintains a bounded per-task recovery ledger keyed by observed scene
 ### Rust Core · phase 1
 
 A dependency-free Rust cdylib implements the RGB frame-change tile counter used by Adaptive Vision. Python loads only the adjacent packaged DLL with an ABI version check, fixed buffer lengths and bounded results; the existing Pillow implementation remains the fallback. Native unit tests and Python/native parity tests run in Windows CI, and the DLL is included in the existing E-drive installation payload. No extra process, model, network, disk history, or change to the input approval path. This migrates one compute kernel, not the full capture or action engine. End-to-end speed and memory improvements must still be measured.
+
+### Rust Core · phase 2
+
+ABI v2 adds allocation-free RGB channel absolute-difference sums. Recovery's existing similarity check uses the native mean when available, preserving Pillow's inclusive thresholds and falling back for unsupported modes, invalid dimensions or unavailable libraries. This accelerates the comparison primitive shared by observed input changes and repeat detection; it does not change target validation, input permissions or recovery limits. Rust and Python parity tests cover thresholds, changed regions, geometry and fallback. No hardware speedup is claimed until benchmarked.

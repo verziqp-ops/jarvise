@@ -1,6 +1,7 @@
 """Bounded local recovery; never an authorization or an input executor."""
 from PIL import ImageChops, ImageStat
 from dataclasses import dataclass
+from rust_core import rgb_mean_difference
 
 @dataclass(frozen=True)
 class ActionReceipt:
@@ -21,7 +22,9 @@ class StaleTarget(ValueError):
 
 def similar(a,b,threshold=8):
     if a.size!=b.size:return False
-    return max(ImageStat.Stat(ImageChops.difference(a,b)).mean)<=threshold
+    mean=rgb_mean_difference(a,b)
+    if mean is None:mean=max(ImageStat.Stat(ImageChops.difference(a,b)).mean)
+    return mean<=threshold
 
 def fingerprint(image,pos):
     x,y=pos

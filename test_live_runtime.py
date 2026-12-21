@@ -932,3 +932,46 @@ class TestRustCore(unittest.TestCase):
             self.assertEqual(sum(counts),51*51)
         with patch('rust_core.load_core',return_value=None):
             self.assertIsNone(tile_counts(before,after))
+
+
+class TestRustRecoveryParity(unittest.TestCase):
+    def test_rgb_threshold_and_recovery_parity(self):
+        import os
+        from unittest.mock import patch
+        from PIL import Image,ImageDraw,ImageChops,ImageStat
+        from rust_core import library_path,load_core,rgb_mean_difference
+        from recovery import similar,observed_change,Recovery
+        a=Image.new('RGB',(160,90),(0,50,100))
+        for delta in (0,2,3,8,9,100):
+            b=Image.new('RGB',a.size,(delta,50,100))
+            expected=max(ImageStat.Stat(ImageChops.difference(a,b)).mean)
+            native=rgb_mean_difference(a,b)
+            if os.name=='nt' and library_path().is_file():
+                self.assertIsNotNone(load_core())
+                self.assertEqual(native,expected)
+            for threshold in (2,3,8):
+                with patch('recovery.rgb_mean_difference',return_value=None):
+                    reference=similar(a,b,threshold)
+                self.assertEqual(similar(a,b,threshold),reference)
+        b=a.copy()
+        ImageDraw.Draw(b).rectangle((60,30,100,60),fill=(255,0,0))
+        with patch('recovery.rgb_mean_difference',return_value=None):
+            reference=observed_change(a,b,(80,45))
+        self.assertEqual(observed_change(a,b,(80,45)),reference)
+        r=Recovery()
+        r.record('click',(80,45),a)
+        self.assertTrue(r.repeated('click',(80,45),a))
+        self.assertFalse(r.repeated('click',(80,45),b))
+        with patch('rust_core.load_core',return_value=None):
+            self.assertIsNone(rgb_mean_difference(a,b))
+
+    def test_unsupported_modes_and_geometry(self):
+        from PIL import Image
+        from recovery import similar
+        from rust_core import rgb_mean_difference
+        a=Image.new('L',(10,10),10)
+        b=Image.new('L',(10,10),18)
+        self.assertIsNone(rgb_mean_difference(a,b))
+        self.assertTrue(similar(a,b,8))
+        self.assertFalse(similar(a,b,7))
+        self.assertFalse(similar(a,Image.new('L',(11,10)),8))
