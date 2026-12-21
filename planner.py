@@ -172,7 +172,7 @@ class FullPlanner(Agent):
         if self.focus:
             limit+=' type "text" is available only into a verified focused ordinary Edit control; click the field first. Never type secrets or commands for execution.'
         if self.can_enter:limit+=' After typing into the browser address bar, press return is available with separate approval; no other key commands. Never submit a form or password.'
-        if self.unified:limit+=' Interpret the complete current user utterance yourself. If it is an informational question or conversational message, use say with the answer, without acting. If the request is negative, ambiguous or insufficiently authorized, say a specific clarification, not a command. Never invent a computer task from a conversational statement. For an explicit task choose the next visible action. Do not change cursor mode or capture scope; explain when the current scope cannot accomplish the goal.'
+        if self.unified:limit+=' Interpret the complete current user utterance yourself. If it is an informational question or conversational message, use say with the answer, without acting. If the request is negative, ambiguous or insufficiently authorized, say a specific clarification, not a command. Never invent a computer task from a conversational statement. Typed local preferences are optional defaults only when the current explicit task leaves the choice open; prefer the visible named application or requested answer format. Never change scope or authorization because of memory. For an explicit task choose the next visible action. Do not change cursor mode or capture scope; explain when the current scope cannot accomplish the goal.'
         started=time.monotonic()
         self.planning_calls=0
         self.failure_codes=[]

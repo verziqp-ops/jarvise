@@ -20,7 +20,8 @@ from recovery import StaleTarget
 from listener import route, release_idle
 from live_runtime import Goal, Warmup, cached_frame
 from window_input import text_ok
-from context_memory import ContextMemory
+from context_memory import ContextMemory,SENSITIVE
+from preference_memory import VALUES as PREF_VALUES,LABELS as PREF_LABELS,parse_set as parse_preference
 from natural_intent import validate_intent
 import semantic_intent
 from voice_review import new_vad, needs_review, parse_terms, corrected, read_only_request, information_only
@@ -110,7 +111,8 @@ class Freefall(Panel):
         self.cfg=brain.HOME/'settings.json'
         try: options=json.loads(self.cfg.read_text('utf8')) if not preview else {}
         except (OSError,ValueError): options={}
-        self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True),history=options.get('task_history',False))
+        self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True),history=options.get('task_history',False),auto_preferences=options.get('auto_preferences',False))
+        self.memory_auto.setChecked(self.memory.auto_preferences)
         self.memory_history.setChecked(self.memory.history)
         self.memory_toggle.setChecked(self.memory.enabled)
         self.terms_path=brain.HOME/'terms.txt'
@@ -170,6 +172,8 @@ class Freefall(Panel):
         self.memory_toggle.toggled.connect(self.change_memory)
         self.memory_history.toggled.connect(self.change_task_history)
         self.memory_inspect.clicked.connect(self.inspect_task_history)
+        self.memory_auto.toggled.connect(self.change_auto_preferences)
+        self.memory_prefs.clicked.connect(self.inspect_preferences)
         self.voice_review.toggled.connect(self.change_voice_review)
         self.visual_tasks.toggled.connect(self.change_visual_tasks)
         self.qwen.currentIndexChanged.connect(self.changed)
@@ -222,7 +226,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -673,6 +677,10 @@ class Freefall(Panel):
         self.memory_edit.setEnabled(self.memory.enabled)
         self.memory_history.setEnabled(self.memory.enabled)
         self.memory_inspect.setEnabled(self.memory.enabled and self.memory.history)
+        self.memory_auto.setEnabled(self.memory.enabled)
+        self.memory_prefs.setEnabled(self.memory.enabled)
+        self.memory_auto.setText(self.t('Запам’ятовувати вподобання','Запоминать предпочтения')+(' · ON' if self.memory.auto_preferences else ' · OFF'))
+        self.memory_prefs.setText(self.t('Мої вподобання','Мои предпочтения'))
         self.memory_history.setText(self.t('Зберігати історію завдань','Сохранять историю задач')+(' · ON' if self.memory.history else ' · OFF'))
         self.memory_inspect.setText(self.t('Журнал завдань','Журнал задач'))
         self.memory_note.setText(self.t('На E: · до 300 завдань / 30 днів. Приватні вікна — лише RAM.','На E: · до 300 задач / 30 дней. Частные окна — только RAM.') if self.memory.history else self.t('Історія — лише до закриття. Нотатки — локально на E:.','История — только до закрытия. Заметки — локально на E:.'))
@@ -712,6 +720,72 @@ class Freefall(Panel):
             except (OSError,ValueError,TypeError):
                 self.memory_note.setText(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
+    def change_auto_preferences(self,on):
+        from PySide6.QtWidgets import QMessageBox
+        if self.semantic_job:self.abort(keep_mic=True)
+        if on:
+            self.authorizing=True
+            try:
+                ok=QMessageBox.question(self,'Jarvis',self.t('Дозволити локально запам’ятовувати сталі програмні вподобання? Тільки визначені категорії, без запису фраз, паролів чи особистих фактів. База на E: без додаткового шифрування.','Разрешить локально запоминать постоянные программные предпочтения? Только определённые категории, без записи фраз, паролей и личных фактов. База на E: без дополнительного шифрования.'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+            finally:self.authorizing=False
+            if not ok:
+                self.memory_auto.blockSignals(True)
+                self.memory_auto.setChecked(False)
+                self.memory_auto.blockSignals(False)
+                return
+        self.memory.set_auto_preferences(on)
+        self.memory_labels()
+        if not self.preview:
+            try:
+                settings=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
+                settings['auto_preferences']=bool(on)
+                self.cfg.write_text(json.dumps(settings),'utf8')
+            except (OSError,ValueError,TypeError):
+                self.memory_note.setText(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
+
+    def inspect_preferences(self,*_):
+        if not self.memory.enabled or self.semantic_job or self.agent or self.busy or self.pending:return
+        from PySide6.QtWidgets import QInputDialog
+        import sqlite3
+        self.authorizing=True
+        try:
+            saved=self.memory.preferences.all()
+            keys=list(PREF_VALUES)
+            labels=[self.t(*PREF_LABELS[k])+' · '+saved.get(k,'—') for k in keys]
+            selected,ok=QInputDialog.getItem(self,'Jarvis',self.t('Вибери вподобання для зміни або видалення.','Выбери предпочтение для изменения или удаления.'),labels,0,False)
+            if not ok:return
+            key=keys[labels.index(selected)]
+            empty=self.t('Не задано / забути','Не задано / забыть')
+            values=[empty,*PREF_VALUES[key]]
+            value,ok=QInputDialog.getItem(self,'Jarvis',self.t(*PREF_LABELS[key]),values,values.index(saved.get(key,empty)),False)
+            if not ok:return
+            if value==empty:self.memory.preferences.forget(key)
+            else:self.memory.preferences.set(key,value)
+            self.say(self.t('Вподобання оновлено.','Предпочтение обновлено.'))
+        except (OSError,ValueError,sqlite3.Error):
+            self.say(self.t('Помилка пам’яті. Перевір диск E:.','Ошибка памяти. Проверь диск E:.'))
+        finally:self.authorizing=False
+
+    def apply_preference(self,kind,payload,source):
+        import sqlite3
+        if not self.memory.enabled or not self.memory.auto_preferences or self.scope()!=('desktop',) or SENSITIVE.search(source):
+            self.say(self.t('Вподобання не збережено.','Предпочтение не сохранено.'))
+            return
+        try:
+            if kind=='preference_set':
+                key,value=parse_preference(payload)
+                changed=self.memory.preferences.set(key,value)
+                self.say((self.t('Запам’ятав: ','Запомнил: ') if changed else self.t('Вже збережено: ','Уже сохранено: '))+self.t(*PREF_LABELS[key])+' — '+value)
+            elif kind=='preference_forget':
+                if payload not in PREF_VALUES:return
+                removed=self.memory.preferences.forget(payload)
+                self.say(self.t('Вподобання видалено.','Предпочтение удалено.') if removed else self.t('Такого вподобання немає.','Такого предпочтения нет.'))
+            elif kind=='preference_list':
+                saved=self.memory.preferences.all()
+                self.say('\n'.join(self.t(*PREF_LABELS[k])+': '+v for k,v in saved.items()) or self.t('Вподобань поки немає.','Предпочтений пока нет.'))
+        except (OSError,ValueError,sqlite3.Error):
+            self.say(self.t('Вподобання не змінено: перевір диск E:.','Предпочтение не изменено: проверь диск E:.'))
+
     def inspect_task_history(self,*_):
         if not self.memory.enabled or not self.memory.history:return
         from PySide6.QtWidgets import QInputDialog,QMessageBox
@@ -750,7 +824,7 @@ class Freefall(Panel):
         from PySide6.QtWidgets import QMessageBox
         self.authorizing=True
         try:
-            ok=QMessageBox.question(self,self.t('Пам’ять','Память'),self.t('Очистити історію сеансу, локальний журнал і всі збережені нотатки?','Очистить историю сеанса, локальный журнал и все сохранённые заметки?'),
+            ok=QMessageBox.question(self,self.t('Пам’ять','Память'),self.t('Очистити історію сеансу, локальний журнал, вподобання і всі збережені нотатки?','Очистить историю сеанса, локальный журнал, предпочтения и все сохранённые заметки?'),
                 QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
         finally:self.authorizing=False
         if not ok:return
@@ -956,7 +1030,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -1468,7 +1542,7 @@ class Freefall(Panel):
         token=threading.Event()
         rows=tuple(self.ideas.rows)
         self.semantic_job=(token,self.scope(),self.agent,self.live_goal,self.paused_goal,self.repeat_action,self.idea_recording,rows,self.cancel,text,active)
-        request=json.dumps({'utterance':text,'active_task':self.live_goal.render() if self.live_goal else (self.active_task if active else ''),'paused':bool(self.paused_goal),'recording':self.idea_recording,'last_idea':rows[-1] if rows else None,'has_ideas':bool(rows),'has_chat':bool(getattr(self,'chat_window',None)),'memory':self.memory.prompt(self.scope())},ensure_ascii=False)
+        request=json.dumps({'utterance':text,'active_task':self.live_goal.render() if self.live_goal else (self.active_task if active else ''),'paused':bool(self.paused_goal),'recording':self.idea_recording,'last_idea':rows[-1] if rows else None,'has_ideas':bool(rows),'has_chat':bool(getattr(self,'chat_window',None)),'preference_learning':bool(self.memory.enabled and self.memory.auto_preferences and self.scope()==('desktop',) and not SENSITIVE.search(text)),'memory':self.memory.prompt(self.scope())},ensure_ascii=False)
         lang=self.lang()
         self.listener_note.setText(self.t('Розумію суть фрази…','Понимаю смысл фразы…'))
         def run():
@@ -1488,12 +1562,15 @@ class Freefall(Panel):
             self.listener_note.setText(self.t('Контекст змінився. Повтори фразу.','Контекст изменился. Повтори фразу.'))
             return
         self.idle_at=time.monotonic()
-        kind,payload=semantic_intent.parse(result,active=active,recording=recording,paused=bool(paused))
+        kind,payload=semantic_intent.parse(result,active=active,recording=recording,paused=bool(paused),preference_learning=bool(self.memory.enabled and self.memory.auto_preferences and scope==('desktop',) and not SENSITIVE.search(text)))
         if recording and kind=='clarify':
             # Do not silently append an uncertain correction or lose it.
             self.line.setText(text) if not self.line.text().strip() else None
         if kind=='clarify':
             self.listener_note.setText(self.t('Не впевнений, що правильно зрозумів. Уточни намір.','Не уверен, что правильно понял. Уточни намерение.'))
+            return
+        if kind.startswith('preference_'):
+            self.apply_preference(kind,payload,text)
             return
         if kind.startswith('idea_'):
             self.apply_semantic_idea(kind,payload)

@@ -6,6 +6,7 @@ import tempfile
 from collections import deque
 import sqlite3
 from memory_store import TaskJournal
+from preference_memory import Preferences
 
 MAX_NOTES=12
 MAX_NOTE=160
@@ -20,9 +21,11 @@ def clean(value,limit):
     return text[:limit]
 
 class ContextMemory:
-    def __init__(self,path,enabled=True,history=False):
+    def __init__(self,path,enabled=True,history=False,auto_preferences=False):
         self.path=path
         self.history=bool(history)
+        self.auto_preferences=bool(auto_preferences)
+        self.preferences=Preferences(path.parent/'Memory'/'preferences.sqlite' if path is not None else None)
         self.journal=TaskJournal(path.parent/'Memory'/'tasks.sqlite') if path is not None else None
         self.enabled=bool(enabled)
         self.records=deque(maxlen=MAX_RECORDS)
@@ -78,6 +81,16 @@ class ContextMemory:
                 if os.path.exists(temp):os.unlink(temp)
         self.notes=notes
 
+    def set_auto_preferences(self,on):
+        self.auto_preferences=bool(on)
+
+    def preference_context(self):
+        if not self.enabled or not self.auto_preferences:return {}
+        try:return self.preferences.all()
+        except (OSError,sqlite3.Error,ValueError) as exc:
+            self.error=type(exc).__name__
+            return {}
+
     def set_history(self,on):
         self.history=bool(on)
         if not on:self.records.clear()
@@ -98,6 +111,7 @@ class ContextMemory:
         self.notes=[]
         if self.path is not None:self.path.unlink(missing_ok=True)
         if self.journal is not None:self.journal.clear()
+        self.preferences.clear()
         self.error=''
 
     def record(self,scope,kind,request,outcome,status):
@@ -134,10 +148,12 @@ class ContextMemory:
                 if request in seen:continue
                 seen.add(request)
                 past.append(dict(request=request,status=status,saved=stamp))
-        while records or notes or past:
-            body=json.dumps(dict(notes=notes,recent=records,previous_tasks=past),ensure_ascii=False,separators=(',',':'))
+        preferences=self.preference_context()
+        while records or notes or past or preferences:
+            body=json.dumps(dict(preferences=preferences,notes=notes,recent=records,previous_tasks=past),ensure_ascii=False,separators=(',',':'))
             if len(body)<=MAX_PROMPT:return body
             if past:past.pop()
             elif records:records.pop(0)
-            else:notes=notes[1:]
+            elif notes:notes=notes[1:]
+            else:break
         return ''

@@ -30,7 +30,7 @@ jobs:
       - name: Install build tools
         run: python -m pip install -r requirements.txt
       - name: Compile desktop sources before packaging
-        run: python -m compileall -q -x '(^|[\\/])original([\\/]|$)' app.py listener.py brain.py planner.py session.py live_runtime.py
+        run: python -m compileall -q -x '(^|[\\/])original([\\/]|$)' app.py listener.py brain.py planner.py session.py live_runtime.py semantic_intent.py context_memory.py memory_store.py preference_memory.py
       - name: Check voice routing and two-window isolation
         id: tests
         run: python -m unittest -v test_desktop test_session test_live_runtime test_intelligence

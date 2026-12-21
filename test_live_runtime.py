@@ -143,3 +143,59 @@ class TestMemoryFoundation(unittest.TestCase):
                 db.execute("UPDATE events SET saved='2000-01-01 00:00:00' WHERE id=(SELECT MIN(id) FROM events)")
             self.assertEqual(len(m.past_tasks(MAX_EVENTS)),MAX_EVENTS-1)
             self.assertLessEqual(len(m.prompt(('desktop',))),MAX_PROMPT)
+
+
+class TestPreferenceMemory(unittest.TestCase):
+    def test_persistence_replacement_and_forget(self):
+        from context_memory import ContextMemory
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        with TemporaryDirectory() as td:
+            path=Path(td)/'notes.json'
+            m=ContextMemory(path,auto_preferences=True)
+            self.assertTrue(m.preferences.set('browser','Chrome'))
+            self.assertFalse(m.preferences.set('browser','Chrome'))
+            self.assertTrue(m.preferences.set('browser','Firefox'))
+            m=ContextMemory(path,auto_preferences=True)
+            self.assertEqual(m.preferences.all(),{'browser':'Firefox'})
+            self.assertEqual(json.loads(m.prompt(('desktop',)))['preferences'],{'browser':'Firefox'})
+            m.set_auto_preferences(False)
+            self.assertEqual(m.preference_context(),{})
+            m.set_auto_preferences(True)
+            self.assertTrue(m.preferences.forget('browser'))
+            self.assertFalse(m.preferences.forget('browser'))
+            m.preferences.set('editor','VS Code')
+            m.clear()
+            self.assertEqual(ContextMemory(path,auto_preferences=True).preferences.all(),{})
+
+    def test_closed_schema_and_no_arbitrary_text(self):
+        from preference_memory import Preferences
+        from semantic_intent import parse
+        import json
+        def result(kind,text='',**state):
+            return parse(json.dumps({'kind':kind,'text':text}),**state)
+        state={'preference_learning':True}
+        self.assertEqual(result('preference_set','browser=Chrome',**state),('preference_set','browser=Chrome'))
+        self.assertEqual(result('preference_forget','browser',**state),('preference_forget','browser'))
+        self.assertEqual(result('preference_list',**state),('preference_list',''))
+        self.assertEqual(result('preference_set','browser=Chrome'),('clarify',''))
+        self.assertEqual(result('preference_set','browser=Chrome',active=True,**state),('clarify',''))
+        self.assertEqual(result('preference_set','browser=Chrome',recording=True,**state),('clarify',''))
+        for invalid in ('browser=unknown','consent=always','browser=Chrome; click','private_fact=secret'):
+            self.assertEqual(result('preference_set',invalid,**state),('clarify',''))
+        with self.assertRaises(ValueError):Preferences(None).set('password','secret')
+
+    def test_preference_context_is_bounded_and_disabled(self):
+        from context_memory import ContextMemory,MAX_PROMPT
+        from preference_memory import VALUES
+        import json
+        m=ContextMemory(None,auto_preferences=True)
+        for key,values in VALUES.items():m.preferences.set(key,values[0])
+        for i in range(20):m.record(('desktop',),'answer','q'*300+str(i),'a'*350,'answer')
+        prompt=m.prompt(('desktop',))
+        self.assertLessEqual(len(prompt),MAX_PROMPT)
+        self.assertEqual(len(json.loads(prompt)['preferences']),len(VALUES))
+        m.set_enabled(False)
+        self.assertEqual(m.prompt(('desktop',)),'')
+        self.assertEqual(m.preference_context(),{})
