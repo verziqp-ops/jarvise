@@ -852,3 +852,54 @@ class TestExplorerPerception(unittest.IsolatedAsyncioTestCase):
         w=WorldModel()
         w.observe(w.frame(Image.new('RGB',(100,100))),rows,hint)
         self.assertEqual(w.focus,'explorer_search')
+
+
+class TestSelfHealing(unittest.TestCase):
+    def test_rejected_proposal_and_wait_budget_reset_on_new_scene(self):
+        from recovery import Healing
+        from world_model import WorldModel
+        from PIL import Image
+        h=Healing()
+        w=WorldModel()
+        im=Image.new('RGB',(100,100),'white')
+        w.observe(w.frame(im),[],'')
+        h.begin(w,0,[])
+        raw='{"action":"click","point":[10,20],"target":"Open"}'
+        h.reject(raw,'target_not_verified')
+        self.assertFalse(h.repeated_rejection(raw))
+        h.reject(raw,'target_not_verified')
+        self.assertTrue(h.repeated_rejection('{"target":"Open","point":[10,20],"action":"click","reason":"retry"}'))
+        self.assertFalse(h.repeated_rejection('{"action":"click","point":[30,20],"target":"Back"}'))
+        self.assertIn('different visible navigation',h.hint())
+        self.assertTrue(h.allow_wait())
+        self.assertTrue(h.allow_wait())
+        self.assertFalse(h.allow_wait())
+        w.observe(w.frame(im),[],'')
+        h.begin(w,0,[])
+        self.assertFalse(h.allow_wait())
+        w.observe(w.frame(Image.new('RGB',(100,100),'black')),[],'')
+        h.begin(w,0,[])
+        self.assertTrue(h.allow_wait())
+        self.assertFalse(h.repeated_rejection(raw))
+
+    def test_model_retry_is_bounded(self):
+        from recovery import Healing
+        h=Healing()
+        self.assertTrue(h.model_failure())
+        self.assertFalse(h.model_failure())
+        self.assertIn('No input was sent',h.hint())
+        h.model_ok()
+        self.assertTrue(h.model_failure())
+
+    def test_no_progress_does_not_mean_input_failed(self):
+        from recovery import Healing
+        from world_model import WorldModel
+        from PIL import Image
+        h=Healing()
+        w=WorldModel()
+        im=Image.new('RGB',(100,100),'white')
+        for steps in range(3):
+            w.observe(w.frame(im),[],'')
+            h.begin(w,steps,[('click',(10,10),'no_visible_change')] if steps else [])
+        self.assertIn('do not assume failure or completion',h.hint())
+        self.assertEqual(h.stagnant,2)

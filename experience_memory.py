@@ -17,6 +17,8 @@ LESSONS={
     'invalid_or_unavailable_action':'Check supported capabilities before proposing input; ask if blocked.',
     'stale_target':'Re-read the fresh screen and verify the target again before proposing input.',
     'no_visible_change':'Check the result of the previous input rather than blindly resending it.',
+    'no_progress':'Do not wait indefinitely on an unchanged interface. Choose another visible route or ask.',
+    'model_unavailable':'Retry a failed read-only inference once; never automatically resend an input.',
     'completion_unverified':'Require current evidence that the full goal is complete; report uncertainty when absent.',
 }
 MAX_GOALS=200

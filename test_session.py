@@ -834,3 +834,24 @@ class TestRoutineEditorPolicy(unittest.TestCase):
         token.is_set.return_value=False
         with patch('drafts.classic_editor',return_value=False):
             self.assertFalse(editor_step('click',12,None,bound,token))
+
+
+class TestReadOnlyModelRecovery(unittest.TestCase):
+    def test_transient_model_failure_then_proposal(self):
+        from planner import FullPlanner
+        calls=[]
+        class Model:
+            def visual_step(self,*args):
+                calls.append(args)
+                if len(calls)==1:raise OSError('temporary model error')
+                return '{"action":"click","point":[500,500],"target":"Open"}'
+        agent=FullPlanner(Model(),'Find app','uk',True,lambda:Image.new('RGB',(800,600),'white'),unified=True)
+        self.addCleanup(agent.stop)
+        agent.start()
+        kind,step=agent.outbox.get(timeout=15)
+        self.assertEqual(kind,'step',repr(step))
+        self.assertEqual(len(calls),2)
+        self.assertEqual(agent.history,[])
+        self.assertIn('model_unavailable',agent.learning_events)
+        agent.stop()
+        agent.outbox.get(timeout=15)
