@@ -228,3 +228,7 @@ Vision Fusion combines existing UIA, optional OmniParser OCR/icon detection, opt
 ### Project Memory
 
 Окремий робочий простір створюється або відкривається явною командою чи через налаштування на основному екрані. Ідеї та чернетки автоматично зберігаються у `Memory/projects.sqlite`, вибір проєкту відновлюється після перезапуску. До 32 просторів; за дозволеної історії — до 100 завдань на проєкт за 30 днів. Пошук спогадів обмежений активним проєктом, загальні програмні вподобання залишаються спільними. Старі ручні знімки та експорт доступні в загальному просторі. Очищення загальної пам’яті прибирає історію завдань, але не видаляє явно збережені проєктні документи; видалення проєкту доступне окремо. Пам’ять помилок і візуальних позицій наразі не накопичується для проєктного контексту, щоб не змішувати простори.
+
+### Dreaming
+
+Optional local idle maintenance runs after 60 seconds of continuous idle, at most once every 10 minutes, only with context memory and task history enabled. It applies existing retention limits to task, project task, experience and spatial databases. Exact repeated task requests are compressed in the model context with separate counts for each outcome; original history is unchanged except for existing retention limits. No extra model, network request, or changes to saved ideas, drafts or preferences. It cancels between database operations when activity resumes.

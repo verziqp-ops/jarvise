@@ -21,6 +21,7 @@ from listener import route, release_idle
 from live_runtime import Goal, Warmup, cached_frame
 from window_input import text_ok
 from context_memory import ContextMemory,SENSITIVE
+from dreaming import Dreaming
 from preference_memory import VALUES as PREF_VALUES,LABELS as PREF_LABELS,parse_set as parse_preference
 from natural_intent import validate_intent
 import semantic_intent
@@ -119,6 +120,8 @@ class Freefall(Panel):
         try: options=json.loads(self.cfg.read_text('utf8')) if not preview else {}
         except (OSError,ValueError): options={}
         self.memory=ContextMemory(None if preview else brain.HOME/'memory-notes.json',options.get('memory',True),history=options.get('task_history',False),auto_preferences=options.get('auto_preferences',False))
+        self.dreaming=Dreaming()
+        self.memory_dream.setChecked(bool(options.get('memory_dreaming',False)))
         self.memory_auto.setChecked(self.memory.auto_preferences)
         self.memory_history.setChecked(self.memory.history)
         self.memory_toggle.setChecked(self.memory.enabled)
@@ -183,6 +186,7 @@ class Freefall(Panel):
         self.memory_inspect.clicked.connect(self.inspect_task_history)
         self.memory_auto.toggled.connect(self.change_auto_preferences)
         self.memory_prefs.clicked.connect(self.inspect_preferences)
+        self.memory_dream.toggled.connect(self.change_dreaming)
         self.voice_review.toggled.connect(self.change_voice_review)
         self.visual_tasks.toggled.connect(self.change_visual_tasks)
         self.qwen.currentIndexChanged.connect(self.changed)
@@ -237,7 +241,7 @@ class Freefall(Panel):
         self.refresh_targets()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),qwen=self.bot.variant,
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,memory_dreaming=self.memory_dream.isChecked(),voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),qwen=self.bot.variant,
                     mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
@@ -807,6 +811,9 @@ class Freefall(Panel):
         self.memory_inspect.setEnabled(self.memory.enabled and self.memory.history)
         self.memory_auto.setEnabled(self.memory.enabled)
         self.memory_prefs.setEnabled(self.memory.enabled)
+        self.memory_dream.setEnabled(self.memory.enabled and self.memory.history)
+        self.memory_dream.setText(self.t('Dreaming · догляд пам’яті','Dreaming · обслуживание памяти')+(' · ON' if self.memory_dream.isChecked() else ' · OFF'))
+        self.memory_dream.setToolTip(self.t('Локальне обслуговування історії після хвилини простою. Не редагує ідеї чи вподобання.','Локальное обслуживание истории после минуты простоя. Не редактирует идеи или предпочтения.'))
         self.memory_auto.setText(self.t('Запам’ятовувати вподобання','Запоминать предпочтения')+(' · ON' if self.memory.auto_preferences else ' · OFF'))
         self.memory_prefs.setText(self.t('Мої вподобання','Мои предпочтения'))
         self.memory_history.setText(self.t('Зберігати історію завдань','Сохранять историю задач')+(' · ON' if self.memory.history else ' · OFF'))
@@ -814,7 +821,19 @@ class Freefall(Panel):
         self.memory_note.setText(self.t('На E: · до 300 завдань / 30 днів. Приватні вікна — лише RAM.','На E: · до 300 задач / 30 дней. Частные окна — только RAM.') if self.memory.history else self.t('Історія — лише до закриття. Нотатки — локально на E:.','История — только до закрытия. Заметки — локально на E:.'))
         if self.memory.error:self.memory_note.setText(self.t('Помилка локальної пам’яті. Перевір диск E:.','Ошибка локальной памяти. Проверь диск E:.'))
 
+    def change_dreaming(self,on):
+        self.dreaming.cancel()
+        self.memory_labels()
+        if not self.preview:
+            try:
+                settings=json.loads(self.cfg.read_text('utf8')) if self.cfg.exists() else {}
+                settings['memory_dreaming']=bool(on)
+                self.cfg.write_text(json.dumps(settings),'utf8')
+            except (OSError,ValueError,TypeError):
+                self.say(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
+
     def change_memory(self,on):
+        self.dreaming.cancel()
         if self.agent or self.busy or self.pending or self.realtime_audio is not None or self.semantic_job:self.abort()
         self.memory.set_enabled(on)
         self.memory_labels()
@@ -827,6 +846,7 @@ class Freefall(Panel):
                 self.memory_note.setText(self.t('Не вдалося зберегти налаштування.','Не удалось сохранить настройки.'))
 
     def change_task_history(self,on):
+        self.dreaming.cancel()
         from PySide6.QtWidgets import QMessageBox
         if on:
             self.authorizing=True
@@ -958,6 +978,7 @@ class Freefall(Panel):
         if not ok:return
         if self.agent or self.busy or self.pending or self.realtime_audio is not None or self.semantic_job:self.abort()
         import sqlite3
+        self.dreaming.cancel()
         try:self.memory.clear()
         except (OSError,sqlite3.Error):
             self.memory_note.setText(self.t('Не вдалося видалити файл нотаток.','Не удалось удалить файл заметок.'))
@@ -1186,7 +1207,7 @@ class Freefall(Panel):
         self.translate()
         if not self.preview:
             try:
-                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
+                self.cfg.write_text(json.dumps(dict(language=self.lang(),secondary=self.secondary,auto=self.detect.isChecked(),turbo=self.turbo.isChecked(),gpu=self.gpu.currentData(),memory=self.memory.enabled,task_history=self.memory.history,auto_preferences=self.memory.auto_preferences,memory_dreaming=self.memory_dream.isChecked(),voice_review=self.voice_review.isChecked(),voice_review_v2=self.voice_review.isChecked(),routine_auto=self.routine_mode.isChecked(),vision_assist=self.vision_assist.currentData(),visual_tasks=self.visual_tasks.isChecked(),online_knowledge=self.knowledge_toggle.isChecked(),qwen=self.bot.variant,mic=self.device.currentText() if self.device.currentIndex() else '')),'utf8')
             except OSError: pass
         if data=='desktop':
             if self.secondary and not self.preview:
@@ -1506,7 +1527,9 @@ class Freefall(Panel):
                     if key!=27 or self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement or self.screen_feed or self.paused_goal or self.semantic_job:
                         fn()
             else: self.hotkeys.discard(key)
-        if self.authorizing or self.realtime_audio is not None:return
+        if self.authorizing or self.realtime_audio is not None:
+            self.dreaming.cancel()
+            return
         if self.stream and self.audio_overrun.is_set():
             self.abort()
             self.say(self.t('Черга звуку переповнена. Натисни F8 і повтори фразу.','Очередь звука переполнена. Нажми F8 и повтори фразу.'))
@@ -1561,6 +1584,8 @@ class Freefall(Panel):
                     self.start_partial(chunk,'auto' if self.detect.isChecked() else self.lang(),self.turbo.isChecked())
         self.tick_repeat()
         self.tick_screen()
+        idle=(self.idea_idle() and not self.idea_recording and not self.voice_speaking and not self.partial_token and not self.native_active and not self.downloading and not self.observing and not self.paused_goal and not self.authorizing and not self.line.text().strip())
+        self.dreaming.tick(self.memory.enabled and self.memory.history and self.memory_dream.isChecked(),idle,self.memory.maintenance_stores())
 
     def start_live_voice(self,pcm,lang,turbo):
         token=self.voice_token=threading.Event()
@@ -2496,6 +2521,7 @@ class Freefall(Panel):
         except Exception as exc:self.fault(exc)
 
     def closeEvent(self,event):
+        self.dreaming.cancel()
         self.closed.set()
         if getattr(self,'chat_window',None):self.chat_window.jobs.put(('close','',None,None))
         self.abort()

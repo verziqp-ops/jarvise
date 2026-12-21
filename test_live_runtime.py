@@ -481,3 +481,70 @@ class TestProjectMemory(unittest.TestCase):
         self.assertEqual(parse(raw),('clarify',''))
         self.assertEqual(parse(raw,project_available=True,active=True),('clarify',''))
         self.assertEqual(parse(raw,project_available=True,recording=True),('clarify',''))
+
+
+class TestDreaming(unittest.TestCase):
+    def test_consolidation_preserves_mixed_outcomes_and_exact_text(self):
+        from dreaming import consolidate
+        rows=[(4,'Open A','verified','2026-12-21'),(3,'Open A','stopped','2026-12-20'),
+              (2,'Open a','verified','2026-12-19'),(1,'Open A','verified','2026-12-18')]
+        result=consolidate(rows)
+        self.assertEqual(len(result),2)
+        self.assertEqual(result[0]['status'],'verified')
+        self.assertEqual(result[0]['outcomes'],{'verified':2,'stopped':1})
+        self.assertEqual(len(rows),4)
+
+    def test_idle_maintenance_expiry_without_touching_project_content(self):
+        from context_memory import ContextMemory
+        from dreaming import maintain
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from threading import Event
+        from contextlib import closing
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            a=m.projects.activate('Jarvis',True)
+            m.projects.save(a,rows=['Keep this decision'])
+            m.projects.record(a,'Old task','verified')
+            m.projects.record(a,'Recent task','unverified')
+            with closing(m.projects.connect()) as db,db:
+                db.execute("UPDATE tasks SET saved='2000-01-01' WHERE request='Old task'")
+            done,errors=maintain(m.maintenance_stores(),Event())
+            self.assertEqual(errors,0)
+            self.assertEqual(done,1)
+            self.assertEqual([r[1] for r in m.projects.tasks(a)],['Recent task'])
+            self.assertEqual(m.projects.get(a)[1],['Keep this decision'])
+            m.set_history(False)
+            self.assertEqual(m.maintenance_stores(),())
+
+    def test_idle_gate_and_cancel(self):
+        from dreaming import Dreaming
+        from unittest.mock import Mock,patch
+        clock=Mock(return_value=100)
+        d=Dreaming(clock)
+        with patch('dreaming.threading.Thread') as thread:
+            d.tick(True,True,())
+            clock.return_value=159
+            d.tick(True,True,())
+            thread.assert_not_called()
+            clock.return_value=160
+            d.tick(True,True,())
+            thread.assert_called_once()
+            d.tick(True,False,())
+            self.assertTrue(d.token.is_set())
+            d.tick(False,True,())
+            thread.assert_called_once()
+
+    def test_prompt_uses_compact_history_and_preserves_originals(self):
+        from context_memory import ContextMemory
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            for status in ('unverified','verified','verified'):
+                m.record(('desktop',),'task','Open app','Outcome',status)
+            m=ContextMemory(m.path,history=True)
+            rows=json.loads(m.prompt(('desktop',),query='Open app'))['previous_tasks']
+            self.assertEqual(rows[0]['outcomes'],{'verified':2,'unverified':1})
+            self.assertEqual(len(m.past_tasks()),3)

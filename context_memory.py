@@ -12,6 +12,7 @@ from spatial_memory import SpatialMemory
 from visual_spatial import VisualSpatial
 from memory_retrieval import shortlist,relevance
 from project_memory import ProjectMemory,project_key
+from dreaming import consolidate
 
 MAX_NOTES=12
 MAX_NOTE=160
@@ -99,6 +100,9 @@ class ContextMemory:
         except (OSError,sqlite3.Error,ValueError) as exc:
             self.error=type(exc).__name__
             return {}
+
+    def maintenance_stores(self):
+        return (self.journal,self.experience,self.spatial,self.visual_spatial,self.projects) if self.enabled and self.history else ()
 
     def set_history(self,on):
         self.history=bool(on)
@@ -241,13 +245,10 @@ class ContextMemory:
             notes=[clean(n,MAX_NOTE) for n in sorted(source_notes,key=lambda n:relevance(query,n),reverse=True)[:6]]
         past=[]
         if scope in ('desktop',('desktop',)) or project_key(scope):
-            seen={r['request'] for r in records}
-            journal=self.project_tasks(scope,100 if query else 6) if project_key(scope) else self.past_tasks(300 if query else 6)
-            if query:journal=sorted(journal,key=lambda r:relevance(query,r[1]),reverse=True)[:6]
-            for _,request,status,stamp in journal:
-                if request in seen:continue
-                seen.add(request)
-                past.append(dict(request=request,status=status,saved=stamp))
+            journal=self.project_tasks(scope,100) if project_key(scope) else self.past_tasks(300)
+            grouped=consolidate(journal)
+            if query:grouped=sorted(grouped,key=lambda r:relevance(query,r['request']),reverse=True)
+            past=grouped[:6]
         preferences=self.preference_context()
         matches=list(selected)[:4]
         project_name=project[0] if project else ''

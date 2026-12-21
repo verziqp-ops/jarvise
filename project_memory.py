@@ -82,6 +82,10 @@ class ProjectMemory:
             if rows is not None:db.execute('UPDATE workspaces SET ideas=?,updated=CURRENT_TIMESTAMP WHERE key=?',(json.dumps(rows,ensure_ascii=False),key))
             if draft is not None:db.execute('UPDATE workspaces SET draft=?,updated=CURRENT_TIMESTAMP WHERE key=?',(draft,key))
 
+    def prune(self,db):
+        db.execute("DELETE FROM tasks WHERE saved < datetime('now','-30 days')")
+        db.execute('DELETE FROM tasks WHERE id IN (SELECT id FROM (SELECT id,ROW_NUMBER() OVER (PARTITION BY project ORDER BY id DESC) AS rank FROM tasks) WHERE rank>?)',(MAX_EVENTS,))
+
     def record(self,key,request,status):
         from context_memory import clean
         request=clean(request,320)
