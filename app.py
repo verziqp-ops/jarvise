@@ -299,10 +299,10 @@ class Freefall(Panel):
         self.repeat_mode.setText(t('Повторювати до зупинки','Повторять до остановки'))
         self.realtime_mode.setText('Realtime Live · Gemini (online)')
         self.stop_live.setText(t('СТОП · Esc','СТОП · Esc'))
-        self.approve.setText(t('Підтвердити','Подтвердить'))
+        self.approve.setText(t('Підтвердити · F9','Подтвердить · F9'))
         self.reject.setText(t('Скасувати','Отмена'))
         self.settings.setToolTip(t('Налаштування','Настройки'))
-        self.foot.setText(t('F8   Мікрофон      ·      Esc   Зупинити','F8   Микрофон      ·      Esc   Остановить'))
+        self.foot.setText(t('F8 Мікрофон · F9 ОК · Esc Стоп','F8 Микрофон · F9 ОК · Esc Стоп'))
         self.gpu.setItemText(0,t('Авто · GPU / CPU','Авто · GPU / CPU'))
         self.gpu.setItemText(1,t('Лише CPU','Только CPU'))
         self.memory_labels()
@@ -1578,6 +1578,20 @@ class Freefall(Panel):
             self.say(self.t('Не вдалося увімкнути мікрофон. Перевір пристрій і дозвіл Windows.','Не удалось включить микрофон. Проверь устройство и разрешение Windows.'))
         self.set_status()
 
+    def poll_hotkeys(self,key_state):
+        # Sample all keys before dispatch; a held F9 cannot approve a later
+        # proposal, and Esc always takes precedence over approval.
+        down={key for key in (27,119,120) if key_state(key)&0x8000}
+        pressed=down-self.hotkeys
+        self.hotkeys=down
+        if 27 in down:
+            if 27 in pressed and (self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement or self.screen_feed or self.paused_goal or self.semantic_job):self.abort()
+            return
+        if 120 in pressed:
+            if self.pending and not self.authorizing and self.realtime_audio is None:self.confirm()
+            return
+        if 119 in pressed:self.listen()
+
     def tick(self):
         if self.preview:return
         now=time.monotonic()
@@ -1591,13 +1605,7 @@ class Freefall(Panel):
                 titles={'capture':self.t('Захоплення кадру','Захват кадра'),'uia':self.t('Читання елементів Windows','Чтение элементов Windows'),'focus':self.t('Перевірка фокуса','Проверка фокуса'),'model':self.t('Очікую Qwen','Ожидаю Qwen'),'vision':self.t('Додатковий локальний зір','Дополнительное локальное зрение'),'zoom':self.t('Перевірка збільшеної цілі','Проверка увеличенной цели'),'knowledge':self.t('Шукаю публічну довідку','Ищу публичную справку'),'proposal':self.t('Підготовка дії','Подготовка действия'),'verify':self.t('Перевірка результату','Проверка результата')}
                 if name in titles:self.plan_time.setText(titles[name]+f' · {max(0,now-started):.1f} s')
         import win32api
-        for key,fn in ((119,self.listen),(27,self.abort)):
-            if win32api.GetAsyncKeyState(key)&0x8000:
-                if key not in self.hotkeys:
-                    self.hotkeys.add(key)
-                    if key!=27 or self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement or self.screen_feed or self.paused_goal or self.semantic_job:
-                        fn()
-            else: self.hotkeys.discard(key)
+        self.poll_hotkeys(win32api.GetAsyncKeyState)
         if self.authorizing or self.realtime_audio is not None:
             self.dreaming.cancel()
             return
@@ -2147,7 +2155,7 @@ class Freefall(Panel):
             self.listener_note.setText(previous or self.t('Немає доступного попереднього завдання.','Нет доступной предыдущей задачи.'))
             return
         if self.agent:
-            self.say(self.t('Підтвердь крок або скажи «стоп».','Подтверди шаг или скажи «стоп».'))
+            self.say(self.t('F9 — підтвердити крок, Esc — стоп.','F9 — подтвердить шаг, Esc — стоп.'))
             return
         self.clear_pending()
         self.native_pointer=False
@@ -2554,7 +2562,7 @@ class Freefall(Panel):
         if kind=='repeat':
             self.say(action+' · '+self.t('Повторювати раз на секунду? Перевір ціль. Не використовуй для покупок, видалень чи переказів. Esc — стоп.','Повторять раз в секунду? Проверь цель. Не используй для покупок, удаления или переводов. Esc — стоп.'))
         elif automatic:self.say(action+' · '+self.t('Авто · Esc — стоп','Авто · Esc — стоп'))
-        else:self.say(action+' · '+self.t('Перевір стрілку. Скажи «підтверджую» або «стоп».','Проверь стрелку. Скажи «подтверждаю» или «стоп».'))
+        else:self.say(action+' · '+self.t('Перевір стрілку. F9 — підтвердити, Esc — стоп.','Проверь стрелку. F9 — подтвердить, Esc — стоп.'))
         self.approve.setVisible(not automatic)
         self.reject.show()
         self.set_status()

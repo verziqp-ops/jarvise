@@ -312,3 +312,7 @@ The level slider is now the sole automation setting. A previously saved slider l
 ### Prompt-free ordinary navigation
 
 Explicit open goals for fixed public Google, YouTube and Spotify destinations can use the existing Windows launch capability at nonzero automation levels on either whole-desktop cursor. Explicit literal file searches use the existing Windows search URI without opening results. Unspecified file-open goals ask for the intended files rather than wandering into Windows Search. No arbitrary URL, path, file execution, mouse movement, external submission or risky-action bypass is introduced. Real Windows behavior still requires testing.
+
+### F9 approval hotkey
+
+F9 confirms only the current pending step through the existing validation path, without activating the Freefall window or clicking its approval button. A fresh key press is required; holding F9 does not approve later steps. Esc takes priority, and confirmation is disabled while a separate authorization dialog or realtime audio mode is active. F8 remains the microphone shortcut. F9 is polled like F8, not reserved exclusively, so the foreground application may also receive it. Interactive Windows focus behavior still needs testing.

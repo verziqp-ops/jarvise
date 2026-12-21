@@ -1004,3 +1004,47 @@ class TestOrdinaryNavigationWithoutPrompts(unittest.TestCase):
         self.assertIsNone(drafts.ordinary_file_search('знайди файл photo.png',('window',1,2,3),2))
         self.assertTrue(drafts.ambiguous_desktop_files('Відкрий два файла з робочого столу'))
         self.assertFalse(drafts.ambiguous_desktop_files('Відкрий файл photo.png'))
+
+
+class TestApprovalHotkey(unittest.TestCase):
+    def test_f9_requires_pending_and_new_press(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(hotkeys=set(),pending=None,authorizing=False,realtime_audio=None,
+                           confirm=Mock(),listen=Mock(),abort=Mock())
+        def keys(*down):Freefall.poll_hotkeys(ui,lambda key:0x8000 if key in down else 0)
+        keys(120)
+        ui.confirm.assert_not_called()
+        ui.pending=object()
+        keys(120)
+        ui.confirm.assert_not_called()
+        keys()
+        keys(120)
+        ui.confirm.assert_called_once_with()
+        ui.pending=object()
+        keys(120)
+        ui.confirm.assert_called_once_with()
+        keys()
+        keys(120)
+        self.assertEqual(ui.confirm.call_count,2)
+
+    def test_escape_priority_and_modal_block(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ui=SimpleNamespace(hotkeys=set(),pending=object(),authorizing=True,realtime_audio=None,
+                           confirm=Mock(),listen=Mock(),abort=Mock())
+        def keys(*down):Freefall.poll_hotkeys(ui,lambda key:0x8000 if key in down else 0)
+        keys(120)
+        ui.confirm.assert_not_called()
+        ui.authorizing=False
+        keys()
+        keys(27,120)
+        ui.abort.assert_called_once_with()
+        ui.confirm.assert_not_called()
+        keys(120)
+        ui.confirm.assert_not_called()
+        keys()
+        keys(119)
+        ui.listen.assert_called_once_with()
