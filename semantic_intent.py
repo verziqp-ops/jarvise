@@ -59,3 +59,38 @@ def parse(raw,*,active=False,recording=False,paused=False,preference_learning=Fa
         return kind,text
     except (ValueError,TypeError,KeyError):
         return 'clarify',''
+
+
+def resolve_request(ask,request,lang,token,state):
+    """Contextual routing, then a bounded lightweight intent check.
+    A fallback only requests reviewed visual planning, never direct input.
+    """
+    from natural_intent import validate_intent
+    from control import action_request,spoken_question,parse as local_actions
+    from voice_review import read_only_request
+    text=state['utterance']
+    try:raw=ask(request,lang,None,'semantic',token)
+    except InterruptedError:raise
+    except Exception as exc:raw=exc
+    if token.is_set():raise InterruptedError
+    if parse(raw,**state)[0]!='clarify':return raw,'contextual'
+    if state['active'] or state['recording'] or state['paused'] or read_only_request(text):
+        return raw,'unresolved'
+    if not (action_request(text) or spoken_question(text)):
+        return raw,'unresolved'
+    try:
+        short=ask(text,lang,None,'intent',token)
+        if token.is_set():raise InterruptedError
+        kind=validate_intent(short)
+    except InterruptedError:raise
+    except Exception:kind='clarify'
+    if token.is_set():raise InterruptedError
+    if kind in ('task','answer'):
+        return json.dumps({'kind':kind,'text':'','memory_ids':[]}), 'visual_review' if kind=='task' else 'compact'
+    # If both classifiers fail, a previously supported single explicit
+    # open request is still eligible for reviewed visual planning. Never
+    # execute the legacy parser's action, expand scope, or guess an app.
+    actions=local_actions(text)
+    if action_request(text) and len(actions)==1 and actions[0][0]=='open':
+        return json.dumps({'kind':'task','text':'','memory_ids':[]}), 'visual_review'
+    return raw,'unresolved'

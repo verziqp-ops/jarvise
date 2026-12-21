@@ -438,7 +438,12 @@ class Brain:
         req = urllib.request.Request(self.url+'/v1/chat/completions',json.dumps(body).encode(),
             {'Authorization':'Bearer '+self.token,'Content-Type':'application/json'})
         with self.http.open(req,timeout=45 if point in ('intent','semantic') else (90 if point=='observe' else 240)) as r:
-            return json.load(r)['choices'][0]['message']['content'].strip()
+            choice=json.load(r)['choices'][0]
+        if cancelled.is_set():raise InterruptedError
+        if point in ('intent','semantic') and choice.get('finish_reason')=='length':raise ValueError('intent response truncated')
+        answer=choice['message']['content']
+        if not isinstance(answer,str):raise ValueError('empty model response')
+        return answer.strip()
 
     def answer_with_knowledge(self,text,lang,cancelled,context=()):
         from knowledge_engine import KnowledgeBudget

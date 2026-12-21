@@ -1002,3 +1002,67 @@ class TestVirtualNavigationPlanner(unittest.TestCase):
         self.assertTrue(a.can_drag)
         b=FullPlanner(None,'Open website','uk',True,lambda:None,window_input=True)
         self.assertFalse(b.can_enter)
+
+
+class TestSemanticRecovery(unittest.TestCase):
+    @staticmethod
+    def state(text,**changes):
+        return dict(active=False,recording=False,paused=False,preference_learning=False,
+                    project_available=False,utterance=text)|changes
+
+    def test_calculator_and_google_survive_malformed_model_output(self):
+        import threading
+        from semantic_intent import resolve_request,parse
+        for text in ('відкрий калькулятор','Відкрий Google'):
+            ask=Mock(side_effect=['invalid JSON','{"kind":"clarify"}'])
+            raw,source=resolve_request(ask,'{}','uk',threading.Event(),self.state(text))
+            self.assertEqual(source,'visual_review')
+            self.assertEqual(parse(raw,**self.state(text)),('task',''))
+            self.assertEqual([c.args[3] for c in ask.call_args_list],['semantic','intent'])
+
+    def test_compact_classifier_can_recover_new_goals(self):
+        import threading
+        from semantic_intent import resolve_request,parse
+        text='перетягни синій ярлик праворуч'
+        ask=Mock(side_effect=['{"kind":"clarify","text":""}','{"kind":"task"}'])
+        raw,source=resolve_request(ask,'{}','uk',threading.Event(),self.state(text))
+        self.assertEqual(source,'visual_review')
+        self.assertEqual(parse(raw,**self.state(text)),('task',''))
+        self.assertEqual(ask.call_args.args[0],text)
+
+    def test_recovery_does_not_override_active_or_recording_or_negation(self):
+        import threading
+        from semantic_intent import resolve_request
+        for text,state in [('відкрий калькулятор',{'active':True}),
+                           ('відкрий Google',{'recording':True}),
+                           ('відкрий Google',{'paused':True}),
+                           ('не відкрий калькулятор',{})]:
+            ask=Mock(return_value='invalid JSON')
+            self.assertEqual(resolve_request(ask,'{}','uk',threading.Event(),self.state(text,**state))[1],'unresolved')
+            self.assertEqual(ask.call_count,1)
+
+    def test_unknown_request_does_not_execute_legacy_action(self):
+        import threading
+        from semantic_intent import resolve_request
+        ask=Mock(side_effect=['invalid JSON','{"kind":"clarify"}'])
+        self.assertEqual(resolve_request(ask,'{}','uk',threading.Event(),self.state('відкрий щось'))[1],'unresolved')
+
+    def test_live_observation_queues_original_command(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        import threading
+        token=threading.Event()
+        ui=SimpleNamespace(observing=True,semantic_waiting=None,scope=lambda:('virtual-desktop',),
+                           cancel=token,idea_recording=False,listener_note=Mock(),
+                           line=Mock(),t=lambda uk,ru:uk)
+        Freefall.start_semantic(ui,'відкрий калькулятор',False)
+        self.assertEqual(ui.semantic_waiting,('відкрий калькулятор',('virtual-desktop',),token,False))
+        ui.cancel=token
+        ui.busy=True
+        ui.screen_feed=None
+        ui.set_status=Mock()
+        ui.start_semantic=Mock()
+        Freefall.finish(ui,token,'observe','screen')
+        ui.start_semantic.assert_called_once_with('відкрий калькулятор',False)
+        self.assertIsNone(ui.semantic_waiting)
+        self.assertFalse(ui.observing)

@@ -80,6 +80,7 @@ class Freefall(Panel):
         self.general_draft_scope=None
         self.intent_text=''
         self.semantic_job=None
+        self.semantic_waiting=None
         self.semantic_thread=None
         self.semantic_queue=[]
         self.dialogue_queue=DialogueQueue()
@@ -1369,7 +1370,7 @@ class Freefall(Panel):
         # A task always has priority. Observation itself can never issue input.
         if (im is None or now-stamp>2 or revision==self.observed_revision or
                 self.busy or self.agent or self.pending or self.repeat_action or
-                self.replacement or self.retired or self.voice_speaking or self.voice_token or self.semantic_job or
+                self.replacement or self.retired or self.voice_speaking or self.voice_token or self.semantic_job or self.semantic_waiting or
                 now<self.observe_after):return
         # Keep the frame feed running while listening, but avoid occupying the
         # single model slot with background descriptions just before a request.
@@ -1480,6 +1481,7 @@ class Freefall(Panel):
             self.stream=None
 
     def abort(self,*_,keep_mic=False,keep_model=False):
+        self.semantic_waiting=None
         self.semantic_queue=[]
         self.dialogue_queue.clear()
         if getattr(self,'semantic_job',None):
@@ -1784,6 +1786,12 @@ class Freefall(Panel):
             else:self.command(payload)
 
     def start_semantic(self,text,active):
+        if self.observing and not active:
+            if self.semantic_waiting is None:
+                self.semantic_waiting=(text,self.scope(),self.cancel,self.idea_recording)
+                self.listener_note.setText(self.t('Команду прийнято. Завершую фоновий опис екрана.','Команда принята. Завершаю фоновое описание экрана.'))
+            elif not self.line.text().strip():self.line.setText(text)
+            return
         if self.semantic_job:
             if self.idea_recording and len(self.semantic_queue)<12:
                 self.semantic_queue.append(text)
@@ -1802,9 +1810,10 @@ class Freefall(Panel):
         request=json.dumps({'utterance':text,'live_context':live_context(self.agent,self.active_task,self.pending) if active else {},'active_task':self.live_goal.render() if self.live_goal else (self.active_task if active else ''),'paused':bool(self.paused_goal),'recording':self.idea_recording,'last_idea':rows[-1] if rows else None,'has_ideas':bool(rows),'has_chat':bool(getattr(self,'chat_window',None)),'preference_learning':bool(self.memory.enabled and self.memory.auto_preferences and self.scope()==('desktop',) and not SENSITIVE.search(text)),'memory':self.memory.prompt(Freefall.memory_context_scope(self),query=text),'memory_candidates':candidates,'project':self.project_name if self.scope()==('desktop',) else '', 'project_available':bool(not self.preview and self.scope()==('desktop',))},ensure_ascii=False)
         lang=self.lang()
         self.listener_note.setText(self.t('Розумію суть фрази…','Понимаю смысл фразы…'))
+        state=dict(active=active,recording=self.idea_recording,paused=bool(self.paused_goal),preference_learning=bool(self.memory.enabled and self.memory.auto_preferences and self.scope()==('desktop',) and not SENSITIVE.search(text)),project_available=bool(not self.preview and self.scope()==('desktop',)),utterance=text)
         def run():
-            try:result=self.bot.ask(request,lang,None,'semantic',token)
-            except Exception as exc:result=exc
+            try:result=semantic_intent.resolve_request(self.bot.ask,request,lang,token,state)
+            except Exception as exc:result=(exc,'unresolved')
             if not token.is_set():self.semantic_event.emit(token,result)
         self.semantic_thread=threading.Thread(target=run,daemon=True)
         self.semantic_thread.start()
@@ -1819,12 +1828,16 @@ class Freefall(Panel):
             self.listener_note.setText(self.t('Контекст змінився. Повтори фразу.','Контекст изменился. Повтори фразу.'))
             return
         self.idle_at=time.monotonic()
+        result,route_source=result if isinstance(result,tuple) and len(result)==2 else (result,'contextual')
         kind,payload=semantic_intent.parse(result,active=active,recording=recording,paused=bool(paused),preference_learning=bool(self.memory.enabled and self.memory.auto_preferences and scope==('desktop',) and not SENSITIVE.search(text)),project_available=bool(not self.preview and scope==('desktop',)),utterance=text)
         if recording and kind=='clarify':
             # Do not silently append an uncertain correction or lose it.
             self.line.setText(text) if not self.line.text().strip() else None
         if kind=='clarify':
-            self.listener_note.setText(self.t('Не впевнений, що правильно зрозумів. Уточни намір.','Не уверен, что правильно понял. Уточни намерение.'))
+            if not self.line.text().strip():self.line.setText(text)
+            if isinstance(result,Exception):
+                self.listener_note.setText(self.t('Qwen не відповів. Команду залишено; повтори.','Qwen не ответил. Команда сохранена; повтори.'))
+            else:self.listener_note.setText(self.t('Не вдалося визначити намір. Команду залишено для уточнення.','Не удалось определить намерение. Команда сохранена для уточнения.'))
             return
         if kind.startswith('project_'):
             self.apply_project_intent(kind,payload,text)
@@ -1851,7 +1864,7 @@ class Freefall(Panel):
             # it: settings changes/deletions must invalidate stale selections.
             current=self.memory.candidates(Freefall.memory_context_scope(self),text) if not recording else []
             self.retrieved_memory=select_memory(result,candidates) if current==candidates else []
-            try:self.command(text,semantic=kind)
+            try:self.command(text,semantic='visual_review' if route_source=='visual_review' and kind=='task' else kind)
             finally:self.retrieved_memory=[]
             return
         self.dispatch_live(text,resolved=(kind,payload))
@@ -1969,6 +1982,12 @@ class Freefall(Panel):
                     self.screen_problem=''
                     self.screen_note.setText('LIVE · '+str(result)[:220])
                 self.update_mode_status()
+            queued,self.semantic_waiting=self.semantic_waiting,None
+            if queued:
+                text,scope,worker,recording=queued
+                if scope==self.scope() and worker is token and recording==self.idea_recording:
+                    self.start_semantic(text,False)
+                elif not self.line.text().strip():self.line.setText(text)
             return
         if kind=='realtime':
             self.abort()
@@ -2081,6 +2100,9 @@ class Freefall(Panel):
     def send_text(self):
         if self.realtime_audio is not None or not self.line.text().strip():return
         text=self.line.text().strip()
+        if self.semantic_waiting and not is_stop(text):
+            self.listener_note.setText(self.t('Команда вже в черзі; новий текст залишено.','Команда уже в очереди; новый текст сохранён.'))
+            return
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
         if (route(text,active,bool(self.pending))[0]=='busy' and not (hasattr(self,'semantic_job') and self.bot.ready())) or (getattr(self,'semantic_job',None) and not active and not is_stop(text)):
             self.listener_note.setText(self.t('Попередній запит ще обробляється. Текст залишено; стоп доступний.','Предыдущий запрос ещё обрабатывается. Текст оставлен; стоп доступен.'))
@@ -2144,6 +2166,9 @@ class Freefall(Panel):
         try:
             if semantic in ('answer','screen','point'):
                 self.think(text,semantic)
+                return
+            if semantic=='visual_review':
+                self.think(text,'visual')
                 return
             if self.repeat_mode.isChecked():
                 self.prepare_repeat(text)
