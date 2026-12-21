@@ -304,3 +304,17 @@ class ChatDraftIntegration(unittest.TestCase):
             finally:
                 window.jobs.put(('close','',None,None))
                 window.thread.join(15)
+
+class ConversationalNotebook(unittest.TestCase):
+    def test_retract_and_replace_keeps_older_ideas(self):
+        from app import Freefall
+        from idea_session import Ideas
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        ideas=Ideas(None)
+        ideas.replace(['Зробити карту','Жовті монети'])
+        ui=SimpleNamespace(ideas=ideas,idea_recording=True,bot=SimpleNamespace(ready=lambda:True),
+                           idea_idle=lambda:True,idea_labels=Mock(),say=Mock(),idea_prompt='old')
+        self.assertTrue(Freefall.handle_ideas(ui,'а нє забудь останнє, краще зроби сині кристали'))
+        self.assertEqual(ideas.rows,['Зробити карту','зроби сині кристали'])
+        self.assertEqual(ui.idea_prompt,'')
