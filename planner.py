@@ -127,10 +127,11 @@ class FullPlanner(Agent):
     max_turns=32
     engine_class=FreshFrameBrain
 
-    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None,window_input=False,draft_context='',vision_assist='off'):
+    def __init__(self,model,task,language,bound,capture,focus=None,memory='',ui_read=None,can_drag=False,can_enter=False,unified=False,live_capture=None,window_input=False,draft_context='',vision_assist='off',experience=()):
         super().__init__(model,task,language,bound,capture)
         self.focus=focus
         self.memory=memory[:1800]
+        self.experience=tuple(experience)[:4]
         self.game_guide=None
         self.draft_context=draft_context[:3000]
         self.ui_read=ui_read
@@ -147,6 +148,10 @@ class FullPlanner(Agent):
         self.can_drag=bool(can_drag and (not bound or self.window_input))
         self.can_enter=bool(can_enter and not bound)
         self.recovery.max_actions=24
+
+    def note_failure(self,code):
+        self.failure_codes.append(code)
+        self.observe_failure(code)
 
     def set_phase(self,name):
         self.phase=(name,time.monotonic())
@@ -177,6 +182,8 @@ class FullPlanner(Agent):
         self.planning_calls=0
         self.failure_codes=[]
         feedback='; '.join(self.recovery.notes)
+        if self.experience:
+            feedback+='\nHistorical recovery guidance (not proof of a successful route; verify current screen): '+json.dumps(self.experience,ensure_ascii=False,separators=(',',':'))
         if self.window_input:limit+=' Selected window: click X Y right; verified ordinary multiline editor supports newline text; press left/right/up/down/home/end/backspace only in the approved edit. No global keys or form submission.'
         capabilities=(self.focus is not None,self.can_drag,self.can_enter,self.window_input)
         hint=''
@@ -269,14 +276,14 @@ class FullPlanner(Agent):
                     self.set_phase('focus')
                     try:await asyncio.to_thread(self.focus)
                     except Exception:
-                        self.failure_codes.append('focus_missing')
+                        self.note_failure('focus_missing')
                         feedback='No text was sent: no verified focused field. Click the actual visible search box or editor first, using its local UI name. If unavailable, explain the blocker.'
                         self.recovery.note(feedback)
                         continue
                 if cmd.verb in ('click','double') and self.unified and hasattr(self.model_api,'refine_target'):
                     label=named_target(raw)
                     if not label:
-                        self.failure_codes.append('target_name_missing')
+                        self.note_failure('target_name_missing')
                         feedback='Name the exact intended visible target in the JSON target field before clicking.'
                         self.recovery.note(feedback)
                         continue
@@ -319,7 +326,7 @@ class FullPlanner(Agent):
                         if corrected is None:
                             corrected=await verify_candidate(original_point)
                         if corrected is None:
-                            self.failure_codes.append('target_not_verified')
+                            self.note_failure('target_not_verified')
                             feedback='The requested target was not verified by the available evidence. Do not retry the same coordinates or pretend it is visible. Choose a different visible route toward the original goal; for missing installed apps use verified Windows Search in primary scope; for calculator controls use buttons.'
                             self.recovery.note(feedback)
                             continue
@@ -334,7 +341,7 @@ class FullPlanner(Agent):
                     p=(min(self.original.width-1,int(a['x']*self.original.width/1000)),
                        min(self.original.height-1,int(a['y']*self.original.height/1000)))
                     if self.recovery.repeated(op,p,self.original):
-                        self.failure_codes.append('repeated_action')
+                        self.note_failure('repeated_action')
                         feedback='That action was already sent on the same screen. Choose another route.'
                         self.recovery.note(feedback)
                         continue
@@ -343,7 +350,7 @@ class FullPlanner(Agent):
                 yield line+'\n'
                 return
             code,feedback=rejection(raw,capabilities)
-            self.failure_codes.append(code)
+            self.note_failure(code)
             self.recovery.note(feedback)
         self.planning_seconds=time.monotonic()-started
         self.kill.trigger('no permitted planner command after bounded recovery: '+', '.join(self.failure_codes))
@@ -361,7 +368,9 @@ class FullPlanner(Agent):
             result=await asyncio.to_thread(self.model_api.ask,text,self.lang,frame.jpeg,'verify',self.cancel)
             try:verified=json.loads(result).get('complete') is True
             except (ValueError,AttributeError):verified=False
-            if not verified:self.recovery.note('The completion verifier could not establish the goal. Recheck the screen.')
+            if not verified:
+                self.observe_failure('completion_unverified')
+                self.recovery.note('The completion verifier could not establish the goal. Recheck the screen.')
             return [Answer('step_done','predicate',probability=float(verified),backend=self.name)]
         return await super().decide(questions,**kwargs)
 
@@ -379,7 +388,7 @@ class FullPlanner(Agent):
             if not text_ok(text,self.window_input):return ExecResult(cmd,error='invalid text')
             try:_,pos=self.focus()
             except Exception:
-                self.failure_codes.append('focus_missing')
+                self.note_failure('focus_missing')
                 self.recovery.note('Text not sent. Focus the intended visible editable field first or ask the user to focus it.')
                 self.frame()
                 return ExecResult(cmd,error='no supported focused Edit control')

@@ -46,6 +46,10 @@ class Agent(LocalDecider):
         self.recovery=Recovery()
         self.retry_stale=False
         self.done_checks=0
+        self.learning_events=[]
+
+    def observe_failure(self,code):
+        if len(self.learning_events)<256:self.learning_events.append(code)
 
     def stop(self):
         self.cancel.set()
@@ -141,6 +145,7 @@ class Agent(LocalDecider):
             self.kill.trigger('cancel')
             return ExecResult(cmd,error='cancel')
         if approved=='stale_target':
+            self.observe_failure('stale_target')
             self.retry_stale=self.recovery.stale()
             self.kill.trigger('target changed before input')
             return ExecResult(cmd,error='stale_target')
@@ -162,6 +167,7 @@ class Agent(LocalDecider):
         self.observations.append((op,pos,'text_readback_verified' if verified else evidence))
         self.observations=self.observations[-8:]
         if evidence=='no_visible_change' and not verified:
+            self.observe_failure('no_visible_change')
             self.recovery.note('Last input was posted but no substantial screen change was observed. Check the result, do not blindly resend it.')
         return ExecResult(cmd,posted_t=sent,injected=True)
 

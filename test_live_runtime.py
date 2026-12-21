@@ -245,3 +245,52 @@ class TestHybridMemoryRetrieval(unittest.TestCase):
         self.assertEqual(m.candidates(('desktop',),'password: abc'),[])
         m.set_enabled(False)
         self.assertEqual(m.candidates(('window',1),'Notepad'),[])
+
+
+class TestExperienceMemory(unittest.TestCase):
+    def test_verified_and_failed_outcomes_distinct(self):
+        from context_memory import ContextMemory
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as td:
+            path=Path(td)/'notes.json'
+            m=ContextMemory(path,history=True)
+            goal='Open Notepad'
+            m.learn(('desktop',),goal,['focus_missing','focus_missing','malformed_response'],False)
+            m.learn(('desktop',),goal,['focus_missing'],True)
+            m=ContextMemory(path,history=True)
+            lesson=next(row for row in m.experience_for(('desktop',),'  OPEN   NOTEPAD ') if row['code']=='focus_missing')
+            self.assertEqual((lesson['seen'],lesson['recovered'],lesson['failed']),(3,1,1))
+            self.assertEqual(m.experience_for(('desktop',),'Open Calculator'),[])
+            self.assertEqual(m.experience_for(('window',1),goal),[])
+            m.clear()
+            self.assertEqual(m.experience_for(('desktop',),goal),[])
+
+    def test_no_unsafe_data_or_learning_without_consent(self):
+        from context_memory import ContextMemory
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json')
+            m.learn(('desktop',),'Task',['focus_missing'],True)
+            self.assertFalse(m.experience.path.exists())
+            m.set_history(True)
+            m.learn(('window',1),'Task',['focus_missing'],True)
+            m.learn(('desktop',),'password: abc',['focus_missing'],True)
+            m.learn(('desktop',),'Task',['click 23 99','type secret'],True)
+            self.assertFalse(m.experience.path.exists())
+            m.learn(('desktop',),'Task',['focus_missing'],False)
+            self.assertEqual(len(m.experience_for(('desktop',),'Task')),1)
+            m.set_history(False)
+            self.assertEqual(m.experience_for(('desktop',),'Task'),[])
+
+    def test_delete_invalidates_derived_lessons(self):
+        from context_memory import ContextMemory
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as td:
+            m=ContextMemory(Path(td)/'notes.json',history=True)
+            m.record(('desktop',),'task','Task','Verified','verified')
+            m.learn(('desktop',),'Task',['target_not_verified'],True)
+            m.delete_task(m.past_tasks()[0][0])
+            self.assertEqual(m.experience_for(('desktop',),'Task'),[])
