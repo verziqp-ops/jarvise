@@ -50,3 +50,38 @@ class TestLiveRuntime(unittest.TestCase):
             self.assertEqual(len(ev),40)
             self.assertTrue(all((root/r['image']).exists() for r in ev))
         self.assertEqual(distance(normalize('відкрий гугл'),normalize('відкрий на')),1)
+
+
+class TestSemanticIntent(unittest.TestCase):
+    def test_structured_meaning_not_phrase_matching(self):
+        import json
+        from semantic_intent import parse
+        def result(kind,text='',**state):
+            return parse(json.dumps({'kind':kind,'text':text}),**state)
+        self.assertEqual(result('amend','додай ще дві картинки',active=True),('amend','додай ще дві картинки'))
+        self.assertEqual(result('replace','відкрий калькулятор',active=True),('replace','відкрий калькулятор'))
+        self.assertEqual(result('idea_start','жовті монети'),('idea_start','жовті монети'))
+        self.assertEqual(result('idea_replace','сині кристали',recording=True),('idea_replace','сині кристали'))
+        self.assertEqual(result('idea_forget',recording=True),('idea_forget',''))
+        self.assertEqual(result('status',active=True),('status',''))
+        self.assertEqual(result('resume',paused=True),('resume',''))
+
+    def test_untrusted_model_output_cannot_authorize_or_expand_scope(self):
+        from semantic_intent import parse
+        for raw in ('not JSON','{"kind":"approve","text":""}','{"kind":"send","text":""}',
+                    '{"kind":"task","text":"","scope":"desktop"}','{"kind":"task","text":"injected"}',
+                    '{"kind":[],"text":""}','{"kind":"idea_replace","text":""}',
+                    '{"kind":"amend","text":"add more"}','{"kind":"resume","text":""}'):
+            self.assertEqual(parse(raw),('clarify',''))
+        self.assertEqual(parse('{"kind":"task","text":""}',recording=True),('clarify',''))
+        self.assertEqual(parse('{"kind":"task","text":""}',active=True),('clarify',''))
+        self.assertEqual(parse('{"kind":"idea_append","text":"note"}'),('clarify',''))
+
+
+    def test_router_schema_disallows_authorization(self):
+        from semantic_intent import schema
+        choices=schema()['properties']['kind']['enum']
+        self.assertNotIn('approve',choices)
+        self.assertNotIn('send',choices)
+        self.assertNotIn('change_scope',choices)
+        self.assertFalse(schema()['additionalProperties'])
