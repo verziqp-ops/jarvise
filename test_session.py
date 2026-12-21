@@ -1048,3 +1048,46 @@ class TestApprovalHotkey(unittest.TestCase):
         keys()
         keys(119)
         ui.listen.assert_called_once_with()
+
+
+class TestFileClarification(unittest.TestCase):
+    def test_reply_preserves_original_goal_and_count(self):
+        import drafts
+        goal='Відкрий два файла з робочого столу'
+        for reply in ('.txt','текстові','любі','будь-які','локал.txt','локал'):
+            result=drafts.clarified_file_goal(goal,reply)
+            self.assertTrue(result.startswith(goal),reply)
+            self.assertIn('Уточнення користувача:',result)
+        self.assertIn('.txt',drafts.clarified_file_goal(goal,'.txt'))
+        for reply in ('відкрий Google','як відкрити калькулятор?','не відкривай','script.ps1','C:\\Windows\\a.txt','так'):
+            self.assertIsNone(drafts.clarified_file_goal(goal,reply),reply)
+
+    def test_text_and_voice_use_same_continuation(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import time
+        goal='Відкрий два файла з робочого столу'
+        for spoken,reply in ((False,'.txt'),(True,'любі')):
+            ui=SimpleNamespace(file_question=(goal,('virtual-desktop',),time.monotonic()+30),
+                scope=lambda:('virtual-desktop',),busy=False,observing=False,agent=None,pending=None,
+                repeat_action=None,replacement=None,retired=[],idea_recording=False,semantic_job=None,
+                semantic_waiting=None,command=Mock(),listener_note=Mock(),t=lambda uk,ru:uk)
+            Freefall.dispatch_live(ui,reply,spoken=spoken)
+            ui.command.assert_called_once()
+            self.assertTrue(ui.command.call_args.args[0].startswith(goal))
+            self.assertEqual(ui.command.call_args.kwargs['semantic'],'visual_review')
+            self.assertIsNone(ui.file_question)
+
+    def test_old_context_cannot_resume_in_another_scope(self):
+        from app import Freefall
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import time
+        goal='Відкрий два файла з робочого столу'
+        for scope,deadline in ((('window',1,2,3),time.monotonic()+30),(('virtual-desktop',),time.monotonic()-1)):
+            ui=SimpleNamespace(file_question=(goal,('virtual-desktop',),deadline),
+                scope=lambda:scope,command=Mock())
+            self.assertFalse(Freefall.continue_file_question(ui,'.txt',False))
+            self.assertIsNone(ui.file_question)
+            ui.command.assert_not_called()

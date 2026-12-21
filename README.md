@@ -316,3 +316,7 @@ Explicit open goals for fixed public Google, YouTube and Spotify destinations ca
 ### F9 approval hotkey
 
 F9 confirms only the current pending step through the existing validation path, without activating the Freefall window or clicking its approval button. A fresh key press is required; holding F9 does not approve later steps. Esc takes priority, and confirmation is disabled while a separate authorization dialog or realtime audio mode is active. F8 remains the microphone shortcut. F9 is polled like F8, not reserved exclusively, so the foreground application may also receive it. Interactive Windows focus behavior still needs testing.
+
+### File clarification continuity
+
+An unresolved ordinary desktop file-open request retains its original goal and scope for up to five minutes. A short type/name/any reply continues that goal through the existing visual planner, from either typed or recognized spoken input, rather than becoming a separate request. Stop, scope changes, recording, expiry and a new unrelated request invalidate the continuation. No new file-opening primitive or automatic approval is added. Voice review remains an optional user setting; semantic progress and unresolved intent are also shown in the main reply. Tests cover short clarifications and scope/expiry. Interactive Windows completion and microphone recognition still need verification.

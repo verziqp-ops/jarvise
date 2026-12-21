@@ -80,6 +80,7 @@ class Freefall(Panel):
         self.general_draft_scope=None
         self.intent_text=''
         self.semantic_job=None
+        self.file_question=None
         self.semantic_waiting=None
         self.semantic_thread=None
         self.semantic_queue=[]
@@ -585,6 +586,7 @@ class Freefall(Panel):
         if not self.idea_idle() or self.ideas.error:
             self.say(self.t('Заверши поточну дію або перевір запис ідей.','Заверши текущую задачу или проверь запись идей.'))
             return
+        self.file_question=None
         self.idea_recording=True
         self.idea_queue=[]
         self.idea_interpreting=False
@@ -1237,6 +1239,7 @@ class Freefall(Panel):
         threading.Thread(target=task,daemon=True).start()
 
     def refresh_targets(self):
+        self.file_question=None
         prior=self.target.currentData() if self.secondary and self.scope_choice=='window' else 'desktop'
         if self.busy or self.agent or self.repeat_action or self.replacement or self.screen_feed or self.paused_goal:self.abort()
         self.bound=None
@@ -1486,6 +1489,7 @@ class Freefall(Panel):
             self.stream=None
 
     def abort(self,*_,keep_mic=False,keep_model=False):
+        self.file_question=None
         self.semantic_waiting=None
         self.semantic_queue=[]
         self.dialogue_queue.clear()
@@ -1585,7 +1589,7 @@ class Freefall(Panel):
         pressed=down-self.hotkeys
         self.hotkeys=down
         if 27 in down:
-            if 27 in pressed and (self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement or self.screen_feed or self.paused_goal or self.semantic_job):self.abort()
+            if 27 in pressed and (self.pending or self.busy or self.stream or self.agent or self.repeat_action or self.replacement or self.screen_feed or self.paused_goal or self.semantic_job or getattr(self,'file_question',None)):self.abort()
             return
         if 120 in pressed:
             if self.pending and not self.authorizing and self.realtime_audio is None:self.confirm()
@@ -1694,9 +1698,37 @@ class Freefall(Panel):
             return
         self.accept_transcript(result)
 
+    def continue_file_question(self,text,active):
+        pending=getattr(self,'file_question',None)
+        if not pending:return False
+        original,scope,deadline=pending
+        if scope!=self.scope() or time.monotonic()>deadline or getattr(self,'idea_recording',False):
+            self.file_question=None
+            return False
+        kind,_=route(text,active,bool(self.pending))
+        if kind=='stop':
+            self.file_question=None
+            return False
+        if kind in ('pause','resume','status','recall','greeting','approve','no_pending'):return False
+        goal=drafts.clarified_file_goal(original,text)
+        if goal is None:
+            # A different command or question replaces the clarification;
+            # don't silently treat it as a file name.
+            self.file_question=None
+            return False
+        if active or getattr(self,'semantic_job',None) or getattr(self,'semantic_waiting',None):
+            if not self.line.text().strip():self.line.setText(text)
+            self.listener_note.setText(self.t('Уточнення збережено. Заверши попередню операцію і натисни Enter.','Уточнение сохранено. Заверши предыдущую операцию и нажми Enter.'))
+            return True
+        self.file_question=None
+        self.listener_note.setText(self.t('Уточнення прийнято. Продовжую попереднє завдання.','Уточнение принято. Продолжаю предыдущую задачу.'))
+        self.command(goal,semantic='visual_review')
+        return True
+
     def dispatch_live(self,text,spoken=False,resolved=None):
         active=bool((self.busy and not self.observing) or self.agent or self.pending or self.repeat_action or self.replacement or self.retired)
         if resolved is None:
+            if Freefall.continue_file_question(self,text,active):return
             kind,payload=route(text,active,bool(self.pending))
             # Exact emergency stop and consent remain deterministic. An AI
             # classifier cannot grant consent or submit an external message.
@@ -1823,6 +1855,11 @@ class Freefall(Panel):
         request=json.dumps({'utterance':text,'live_context':live_context(self.agent,self.active_task,self.pending) if active else {},'active_task':self.live_goal.render() if self.live_goal else (self.active_task if active else ''),'paused':bool(self.paused_goal),'recording':self.idea_recording,'last_idea':rows[-1] if rows else None,'has_ideas':bool(rows),'has_chat':bool(getattr(self,'chat_window',None)),'preference_learning':bool(self.memory.enabled and self.memory.auto_preferences and self.scope()==('desktop',) and not SENSITIVE.search(text)),'memory':self.memory.prompt(Freefall.memory_context_scope(self),query=text),'memory_candidates':candidates,'project':self.project_name if self.scope()==('desktop',) else '', 'project_available':bool(not self.preview and self.scope()==('desktop',))},ensure_ascii=False)
         lang=self.lang()
         self.listener_note.setText(self.t('Розумію суть фрази…','Понимаю смысл фразы…'))
+        if not active and not self.idea_recording:
+            self.head.hide()
+            self.query.setText(text)
+            self.query.show()
+            self.reply.setText(self.t('Розумію суть фрази…','Понимаю смысл фразы…'))
         state=dict(active=active,recording=self.idea_recording,paused=bool(self.paused_goal),preference_learning=bool(self.memory.enabled and self.memory.auto_preferences and self.scope()==('desktop',) and not SENSITIVE.search(text)),project_available=bool(not self.preview and self.scope()==('desktop',)),utterance=text)
         def run():
             try:result=semantic_intent.resolve_request(self.bot.ask,request,lang,token,state)
@@ -1851,6 +1888,7 @@ class Freefall(Panel):
             if isinstance(result,Exception):
                 self.listener_note.setText(self.t('Qwen не відповів. Команду залишено; повтори.','Qwen не ответил. Команда сохранена; повтори.'))
             else:self.listener_note.setText(self.t('Не вдалося визначити намір. Команду залишено для уточнення.','Не удалось определить намерение. Команда сохранена для уточнения.'))
+            if not active:self.reply.setText(self.listener_note.text())
             return
         if kind.startswith('project_'):
             self.apply_project_intent(kind,payload,text)
@@ -2139,6 +2177,7 @@ class Freefall(Panel):
         self.dispatch_live(text)
 
     def command(self,text,semantic=None):
+        self.file_question=None
         self.paused_goal=None
         words=text.lower().strip(' .,!?')
         if is_stop(text):
@@ -2199,8 +2238,9 @@ class Freefall(Panel):
                     self.memory.record(self.memory_scope,'task',text,'File search requested; results not verified','sent')
                     self.say(self.t('Пошук файлу відкривається.','Поиск файла открывается.'))
                     return
-                if drafts.ambiguous_desktop_files(text):
-                    self.say(self.t('Які саме файли відкрити? Назви їх або вкажи тип.','Какие именно файлы открыть? Назови их или укажи тип.'))
+                if drafts.ambiguous_desktop_files(text) and self.scope() in (('desktop',),('virtual-desktop',)):
+                    self.file_question=(text,self.scope(),time.monotonic()+300)
+                    self.say(self.t('Які саме файли відкрити? Назви їх, вкажи тип (.txt) або скажи «будь-які».','Какие именно файлы открыть? Назови их, укажи тип (.txt) или скажи «любые».'))
                     return
             if semantic=='visual_review':
                 self.think(text,'visual')

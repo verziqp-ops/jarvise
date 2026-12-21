@@ -197,6 +197,36 @@ def ambiguous_desktop_files(goal):
     s=normalize_voice(goal).casefold().strip(' .!?')
     return bool(re.fullmatch(r'(?:відкрий|открой|open)\s+(?:(?:два|дві|две|три|кілька|несколько|two|three|\d{1,2})\s+)?(?:файл(?:а|и|ів|ов)?|фотограф(?:ії|ій|ии|ий)|фото|files?|photos?)(?:\s+(?:з|із|с|from)\s+(?:робочого столу|рабочего стола|(?:the )?desktop))?',s))
 
+def file_reply_constraint(reply):
+    """A field answer, not a new desktop command. Keep user scope and count."""
+    import re
+    from control import action_request,spoken_question
+    from voice_review import read_only_request
+    if not isinstance(reply,str) or len(reply)>160 or SENSITIVE.search(reply):return None
+    if action_request(reply) or spoken_question(reply) or read_only_request(reply):return None
+    s=' '.join(reply.casefold().strip().strip('!?').split())
+    s=s.rstrip('.').strip()
+    if s in ('любі','любий','любой','любые','будь-які','будь які','будь-який','будь який','все одно','any','any files','неважливо'):
+        return 'Вибери сам потрібну кількість звичайних текстових файлів або зображень, відповідно до початкового завдання.'
+    types={
+        '.txt':'.txt','txt':'.txt','тхт':'.txt','текстові':'.txt','текстові файли':'.txt','текстовые':'.txt','text files':'.txt',
+        '.png':'.png','png':'.png','.jpg':'.jpg','jpg':'.jpg','.jpeg':'.jpeg','jpeg':'.jpeg',
+        '.webp':'.webp','webp':'.webp','.pdf':'.pdf','pdf':'.pdf',
+        'фото':'зображення','фотографії':'зображення','картинки':'зображення','зображення':'зображення','images':'зображення'}
+    if s in types:return 'Тип файлів: '+types[s]+'.'
+    # A filename may be given with or without a known ordinary extension.
+    # Reject paths, shell syntax, unsupported extensions, or bare affirmation.
+    if s in ('так','да','ок','okay','yes','ні','нет','no','добре','далі','потім'):return None
+    if re.fullmatch(r"[\w'-]{1,60}(?:\.(?:txt|png|jpg|jpeg|webp|pdf))?",s) and not s.isdigit():
+        return 'Назва для пошуку: '+reply.strip()+'. Якщо назви інших файлів не задані, уточни їх.'
+    return None
+
+def clarified_file_goal(original,reply):
+    if not ambiguous_desktop_files(original):return None
+    constraint=file_reply_constraint(reply)
+    if constraint is None:return None
+    return original.strip()+'\nУточнення користувача: '+constraint+' Не відкривай виконувані файли, ярлики або скрипти. Не змінюй і не видаляй файли.'
+
 def navigation_goal_text(goal,role,text):
     """Exact destination or literal query from the current explicit goal.
     Never infer permission to submit a page form or an arbitrary URL."""
