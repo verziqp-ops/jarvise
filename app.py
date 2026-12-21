@@ -440,6 +440,9 @@ class Freefall(Panel):
             self.say(self.t('Заверши поточну дію або перевір запис ідей.','Заверши текущую задачу или проверь запись идей.'))
             return
         self.idea_recording=True
+        self.idea_queue=[]
+        self.idea_interpreting=False
+        if not self.preview and not self.live_enabled:self.live_mode.setChecked(True)
         self.idea_labels()
         self.say(self.t('Режим запису. Диктуй власні ідеї; вони не виконуються як команди. Esc зупиняє.','Режим записи. Диктуй свои идеи; они не выполняются как команды. Esc останавливает.'))
         if not self.stream and not self.preview:self.listen()
@@ -450,6 +453,10 @@ class Freefall(Panel):
     def handle_ideas(self,text):
         import re
         words=' '.join(text.casefold().strip(' .,!?').split())
+        if self.idea_recording and getattr(self,'idea_interpreting',False) and not is_stop(text) and idea_session.action(text)!='pause':
+            if len(self.idea_queue)<12:self.idea_queue.append(text)
+            else:self.say(self.t('Черга заповнена. Повтори останню фразу.','Очередь заполнена. Повтори последнюю фразу.'))
+            return True
         if words in ('запиши мої ідеї в блокнот','запиши ідеї в блокнот','напиши мої ідеї в блокнот','запиши идеи в блокнот'):
             if self.idea_idle():
                 from notepad_notes import save_notes
@@ -500,6 +507,7 @@ class Freefall(Panel):
             previous=tuple(self.ideas.rows)
             lang=self.lang()
             request=json.dumps({'last_idea':previous[-1] if previous else None,'utterance':text},ensure_ascii=False)
+            self.idea_interpreting=True
             self.work('idea_revision',lambda token:(previous,self.bot.ask(request,lang,None,'notebook',token)))
             return True
         if self.busy or self.agent:
@@ -1095,6 +1103,8 @@ class Freefall(Panel):
         if getattr(self,'idea_recording',False):
             self.idea_recording=False
             self.idea_labels()
+        self.idea_queue=[]
+        self.idea_interpreting=False
         was_realtime=self.realtime_audio is not None
         self.plan_unknown_text=''
         self.plan_unknown.hide()
@@ -1399,6 +1409,12 @@ class Freefall(Panel):
             return
         if token is not self.cancel or token.is_set():return
         self.busy=False
+        if kind=='idea_revision':
+            self.idea_interpreting=False
+            if self.idea_recording and getattr(self,'idea_queue',None):
+                def drain():
+                    if self.idea_recording and not self.busy and self.idea_queue:self.handle_ideas(self.idea_queue.pop(0))
+                QTimer.singleShot(0,drain)
         if kind=='voice_test':
             self.set_status()
             self.say(str(result))
