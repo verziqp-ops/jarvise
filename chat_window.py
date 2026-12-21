@@ -65,7 +65,14 @@ class ChatWindow:
                     if editor.count()!=1:raise ValueError('Select a chat and finish signing in.')
                     existing=editor.inner_text().strip()
                     if cancel.is_set():raise InterruptedError
-                    if command=='fill':
+                    if command=='read':
+                        if not existing or pending!=(url,existing):raise ValueError('Select the unchanged prepared draft.')
+                        result.put((True,(url,existing)))
+                        continue
+                    if command=='rewrite':
+                        previous,text=text
+                        if previous!=(url,existing) or previous!=pending:raise ValueError('Draft or chat changed.')
+                    if command in ('fill','rewrite'):
                         if existing and pending!=(url,existing):raise ValueError('There is another draft in this chat.')
                         editor.fill(text,timeout=2500)
                         actual=editor.inner_text().strip()
